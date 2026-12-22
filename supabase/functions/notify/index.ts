@@ -204,7 +204,7 @@ Deno.serve(async (req: Request) => {
     if (!subscription?.endpoint) return json({ error: "subscription with endpoint required" }, 400);
 
     if (unsubscribe) {
-      await db.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint);
+      await db.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint).eq("device_key", device_key);
       return json({ ok: true, removed: true });
     }
 
@@ -338,12 +338,12 @@ Deno.serve(async (req: Request) => {
       // nonsense — so only an order with a payment behind it gets the message.
       // refunds.html promises the refund is automatic; this is how they hear that
       // it happened, since a card refund takes days to surface on a statement.
-      const { data: o } = await db.from("orders").select("payment_intent_id").eq("id", order_id ?? "").maybeSingle();
+      const { data: o } = await db.from("orders").select("payment_intent_id,refund_status").eq("id", order_id ?? "").maybeSingle();
       if (!o?.payment_intent_id) {
         return json({ ok: true, sent: 0, note: "cancelled before payment — nothing to tell the student" });
       }
-      title = "Order cancelled — refunded 💳";
-      message = `Bobcat Bites couldn't complete your order${pickup_code ? ` (code ${pickup_code})` : ""}. You've been refunded in full — it can take 5-10 business days to appear on your card.`;
+      title = o.refund_status === "succeeded" ? "Order cancelled - refund succeeded" : "Order cancelled - check refund status";
+      message = o.refund_status === "succeeded" ? "Your order is cancelled and Stripe reports a successful refund. Your bank may take several business days to post it." : "Your order is cancelled. The refund is not confirmed yet. Check Orders or contact support.";
       fallbackTemplate = "sms_order_confirmation";
     }
 
@@ -388,15 +388,15 @@ Deno.serve(async (req: Request) => {
 
     const to = toE164US(customer_phone);
     if (!to) {
-      console.error("[sms] unusable phone for order", order_id, "raw:", customer_phone);
+      console.error("[sms] unusable destination");
       result.sms_sent = 0;
-      result.sms_error = `unusable phone number: ${customer_phone ?? "(none)"}`;
+      result.sms_error = "unusable destination";
       return json(result);
     }
     try {
       const r = await sendTwilioSMS(to, message, fallbackTemplate);
       result.sms_sent = 1;
-      result.sms_to = to;
+      // Do not include customer phone numbers in diagnostic responses.
       result.sms_mode = r.mode;
     } catch (e: any) {
       console.error("[sms] failed for order", order_id, "status", new_status, "-", e?.message ?? e);
@@ -429,3 +429,4 @@ Deno.serve(async (req: Request) => {
   });
   return json({ ok: true, sent: r.sent, errors: r.errors.length ? r.errors : undefined });
 });
+

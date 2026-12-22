@@ -114,7 +114,7 @@ Deno.serve(async (req: Request) => {
       const { data: student } = await db.from("students").select("id").eq("device_key", device_key).maybeSingle();
       if (!student) return json({ ok: true, orders: [] });
       const { data: orders, error } = await db.from("orders")
-        .select("id,status,eta_minutes,confirmed_at,ready_at,picked_up_at,cancelled_at,pickup_code,total_cents,created_at,vendors(name,default_location),order_items(item_name_snapshot,quantity,unit_price_cents)")
+        .select("id,status,refund_status,eta_minutes,confirmed_at,ready_at,picked_up_at,cancelled_at,pickup_code,total_cents,created_at,vendors(name,default_location),order_items(item_name_snapshot,quantity,unit_price_cents)")
         .eq("student_id", student.id).order("created_at", { ascending: false }).limit(10);
       if (error) throw error;
       return json({ ok: true, orders });
@@ -148,3 +148,4 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Server error" }, 500); // generic to the client
   }
 });
+

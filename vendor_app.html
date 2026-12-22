@@ -547,78 +547,28 @@ async function loadOrders() {
 // brand-new order is routine and shouldn't nag; scrapping one that's on the
 // grill is a real decision, so that path asks first and says so plainly.
 async function cancelOrder(id, started) {
-  if (started && !confirm("Cancel this order and refund the student in full?\n\nThe food may already be made — you won't be paid for it.")) return;
-  const verb = started ? "cancelled" : "declined";
+  if (started && !confirm("Cancel this order and request a full refund?")) return;
   try {
     const r = await stripeApi({ action: "cancel_order", order_id: id });
-    toast(r.refunded ? `Order ${verb} — $${(r.amount_cents / 100).toFixed(2)} refunded` : `Order ${verb}`);
-    loadOrders();
-    return;
+    toast(r.refunded ? "Order cancelled - refund succeeded" : "Order cancelled - check refund status in Orders");
   } catch (e) {
-    // Falling through to a plain status write cancels the order WITHOUT
-    // refunding, and notify_status_change then tells the student they were
-    // refunded in full. That is only ever acceptable when there was no payment
-    // to return, so this path has to prove that before taking it.
-    //
-    // The old code asked whether Stripe was configured and treated a failed
-    // question as a "no" — so one flaky request on truck wifi kept a paying
-    // student's money and told them otherwise. An unanswered probe means we do
-    // not know, and not knowing must leave the order exactly as it is.
-    let stripeOn;
-    try { stripeOn = !!(await stripeApi({ action: "status" })).enabled; }
-    catch {
-      return toast("Couldn't reach the server — nothing was changed. Check signal and try again.", "error");
-    }
-    if (stripeOn) return toast("Couldn't refund: " + e.message + " — the order is unchanged.", "error");
-
-    // Stripe says it is off, yet this order carries a payment reference, so
-    // money did change hands under a key that has since been removed. Refunding
-    // it needs a human in the Stripe dashboard; cancelling here would just hide
-    // it and claim a refund that never happened.
-    const order = state.orders.find((o) => o.id === id);
-    if (order?.payment_intent_id) {
-      return toast("This order was paid but card payments are switched off — refund it in Stripe first.", "error");
-    }
+    toast("Could not complete cancellation. Refresh and check the order before retrying.", "error");
   }
-  setOrder(id, "cancelled");
+  loadOrders();
 }
 
-// Which statuses an order may legally move FROM. The vendor app writes to the
-// orders table directly, so a button rendered a moment ago can still fire after
-// the row underneath it has changed. Without this guard, sending an ETA on an
-// order that was just declined resurrects it: status goes back to 'confirmed',
-// the DB trigger pushes the student an "Order confirmed" alert, and the truck
-// starts cooking food it has already refunded.
-const ALLOWED_FROM = {
-  confirmed: ["placed"],
-  ready: ["confirmed"],
-  picked_up: ["ready"],
-  cancelled: ["placed", "confirmed", "ready"],
-};
-
 async function setOrder(id, status, extra = {}) {
-  const patch = { status, updated_at: new Date().toISOString(), ...extra };
-  if (status === "confirmed") patch.confirmed_at = new Date().toISOString();
-  if (status === "ready") patch.ready_at = new Date().toISOString();
-  if (status === "picked_up") patch.picked_up_at = new Date().toISOString();
-  if (status === "cancelled") patch.cancelled_at = new Date().toISOString();
-  // The .in() makes this a compare-and-set in one statement, so the database
-  // settles the race rather than a read-then-write that can interleave.
-  const from = ALLOWED_FROM[status];
-  // vendor_id is defence in depth, not the boundary — RLS is. But it is free,
-  // and it means a truck can only ever move its OWN orders even if a policy is
-  // later loosened by accident.
-  let q = sb.from("orders").update(patch).eq("id", id);
-  if (state.vendor?.id) q = q.eq("vendor_id", state.vendor.id);
-  if (from) q = q.in("status", from);
-  const { data, error } = await q.select("id");
-  if (error) return toast(error.message, "error");
-  if (from && !data?.length) {
-    toast("That order already moved on — refreshing", "error");
-    return loadOrders();
+  let code = null;
+  if (status === "picked_up") {
+    code = prompt("Enter the pickup code shown on the student's order:");
+    if (code === null) return;
   }
-  await sb.from("order_status_events").insert({ order_id: id, status, note: extra.eta_minutes ? `ETA ${extra.eta_minutes} min` : null });
-  loadOrders();
+  const { error } = await sb.rpc("vendor_transition_order", {
+    p_order_id: id, p_status: status,
+    p_eta_minutes: extra.eta_minutes ?? null, p_pickup_code: code,
+  });
+  if (error) toast("Order could not move. Check its status and pickup code, then retry.", "error");
+  await loadOrders();
 }
 let etaOrderId = null, etaChoice = null;
 function confirmOrder(id) {
@@ -780,3 +730,4 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 }</script>
 </body>
 </html>
+

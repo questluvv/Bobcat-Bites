@@ -1,0 +1,6 @@
+{
+  "name": "bobcat-bites-regression",
+  "private": true,
+  "scripts": { "test": "node --test tests/*.test.mjs" },
+  "engines": { "node": ">=24" }
+}

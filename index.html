@@ -987,10 +987,10 @@ async function placeOrder() {
 // re-checks that rather than trusting this button, since the truck may confirm
 // between the render and the tap.
 async function studentCancel(id) {
-  if (!confirm("Cancel this order?\n\nYou'll be refunded in full. Card refunds can take 5-10 business days to appear.")) return;
+  if (!confirm("Cancel this order?\n\nA full refund will be requested. Check Orders for its actual status.")) return;
   try {
     const r = await stripeApi({ action: "student_cancel_order", device_key: deviceKey, order_id: id });
-    toast(r.refunded ? `Order cancelled — ${money(r.amount_cents)} refunded` : "Order cancelled");
+    toast(r.refunded ? "Order cancelled - refund succeeded" : "Order cancelled - check refund status");
   } catch (e) {
     toast(e.message, "error");
   }
@@ -1016,11 +1016,11 @@ function countdownFor(o) {
   const readyAt = new Date(o.confirmed_at).getTime() + o.eta_minutes * 60000;
   const left = Math.max(0, readyAt - Date.now());
   const m = Math.floor(left / 60000), s = Math.floor((left % 60000) / 1000);
-  return { left, text: left === 0 ? "Any second…" : `${m}:${String(s).padStart(2, "0")}` };
+  return { left, text: left === 0 ? "Taking longer than estimated" : `${m}:${String(s).padStart(2, "0")}` };
 }
 // The motto under the countdown shifts as pickup gets close
 function etaMotto(left) {
-  if (left === 0) return "Eyes on your phone — it's coming out hot 🔥";
+  if (left === 0) return "Please wait for the ready update before collecting.";
   if (left <= 3 * 60000) return "Almost up — time to head over 🐾";
   return "Fresh takes a minute. Worth every second 🌯";
 }
@@ -1107,8 +1107,8 @@ function render() {
       state.cart.map((l) => `<div class="item"><span>${l.qty}× ${esc(l.name)}</span><span>${money(l.unit * l.qty)}</span></div>`).join("") +
       `<div class="total"><span>Total</span><span>${money(cartTotal())}</span></div></div>
       <form class="card" onsubmit="event.preventDefault();placeOrder()"><h3 style="margin-bottom:10px">Your info</h3>
-        <input id="s_name" placeholder="Name (shown to the truck)" value="${esc(localStorage.getItem("bb_name") || "")}">
-        <input id="s_phone" type="tel" placeholder="Phone (optional)">
+        <input id="s_name" aria-label="Pickup name" autocomplete="given-name" placeholder="Name (shown to the truck)" value="${esc(localStorage.getItem("bb_name") || "")}">
+        <input id="s_phone" type="tel" aria-label="Phone number, optional" autocomplete="tel" placeholder="Phone (optional)">
         ${{
           on: `<div class="banner">💳 Secure card payment via Stripe — you'll get a receipt by email.</div>`,
           checking: `<div class="banner">Checking card payments…</div>`,
@@ -1125,18 +1125,19 @@ function render() {
   }
   if (state.screen === "orders") {
     const canAskNotify = "Notification" in window && Notification.permission === "default";
-    v.innerHTML = `<h2>My orders</h2>` +
+    v.innerHTML = `<h2>My orders</h2><p class="muted">Orders are linked to this browser. On a shared device, clear your order access when finished. Clearing it removes access here; it does not cancel an order.</p>` +
       (canAskNotify ? `<div class="banner">🔔 <a href="javascript:void(0)" onclick="requestNotifyPermission()" style="color:inherit;font-weight:700">Turn on notifications</a> to know the moment your order's confirmed or ready.</div>` : "") +
       (state.orders.length ? state.orders.map((o) => {
         const cd = o.status === "confirmed" ? countdownFor(o) : null;
         return `<div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center"><h3>${esc(o.vendors?.name || "Truck")}</h3><span class="pill ${o.status}">${abandonedPayment(o) ? "not paid" : o.status.replace("_", " ")}</span></div>
+          <div style="display:flex;justify-content:space-between;align-items:center"><h3>${esc(o.vendors?.name || "Truck")}</h3><span class="pill ${o.status}">${o.status.replace("_", " ")}</span></div>
           ${locationLink(o.vendors?.default_location, "")}<div class="muted">${new Date(o.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
           ${(o.order_items || []).map((i) => `<div class="item"><span>${i.quantity}× ${esc(i.item_name_snapshot)}</span><span>${money(i.unit_price_cents * i.quantity)}</span></div>`).join("")}
           <div class="total"><span>Total</span><span>${money(o.total_cents)}</span></div>
+          ${o.status === "cancelled" ? `<div class="banner">${o.refund_status === "succeeded" ? "Refund succeeded; bank posting may take several business days." : o.refund_status === "none" ? "Order cancelled." : "Refund is not confirmed. Contact support if it remains pending."}</div>` : ""}
           ${o.status === "placed" ? `<div class="banner">Waiting for the truck to confirm…</div><div style="text-align:center"><button class="link" style="color:var(--red)" onclick="studentCancel('${o.id}')">Cancel order</button></div>` : ""}
           ${o.status === "pending_payment" ? (abandonedPayment(o)
-            ? `<div class="banner">Payment wasn't completed, so this never reached the truck and you weren't charged. It clears itself shortly — or just order again.</div>`
+            ? `<div class="banner">Payment is still unconfirmed. A charge may have completed while updates were delayed. Check this order or contact support before paying again.</div>`
             : `<div class="banner">💳 Finishing payment… this updates on its own once Stripe confirms.</div>`) : ""}
           ${cd ? `<div class="muted" style="text-align:center">Ready in about</div><div class="countdown">${cd.text}</div><div class="muted" style="text-align:center;margin-bottom:6px">${etaMotto(cd.left)}</div>` : ""}
           ${o.status === "ready" ? `<div class="banner warn" style="font-weight:700">🎉 Ready! Show this code at the window:</div>` : ""}
@@ -1151,11 +1152,11 @@ if (backFromPay.has("paid")) {
   history.replaceState(null, "", location.pathname);
   go("orders");
   requestNotifyPermission();
-  toast("💳 Payment received — your order is on its way to the truck!");
+  toast("Checking payment status. Wait for the order to show payment received.");
 } else if (backFromPay.has("pay_cancelled")) {
   history.replaceState(null, "", location.pathname);
   go("trucks");
-  toast("Payment cancelled — no order was placed.", "error");
+  toast("Checkout closed. Check Orders before trying payment again.");
 } else {
   go("trucks");
 }
@@ -1174,3 +1175,4 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 </script>
 </body>
 </html>
+
