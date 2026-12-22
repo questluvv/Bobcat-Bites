@@ -46,3 +46,25 @@ docs/
 tests/
 package.json
 
+# Never commit or deploy local credentials.
+.env
+.env.*
+.envrc
+.dev.vars
+.dev.vars.*
+.wrangler/
+.secrets/
+secrets/
+.npmrc
+.netrc
+.pypirc
+credentials.json
+service-account-key*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
