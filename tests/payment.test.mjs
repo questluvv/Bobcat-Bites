@@ -122,6 +122,24 @@ test('failed cancellation claim never calls Stripe', async () => {
   assert.equal(h.fetches.length, 0);
 });
 
+test('only a provider-succeeded refund is reported as refunded', async () => {
+  const h = harness({ fromResult: { data: { id: 'vendor-fixture' } }, claim: { id: 'order-fixture', total_cents: 1500, payment_intent_id: 'pi_fixture', refund_status: 'pending' },
+    refund: { id: 're_fixture', status: 'succeeded', amount: 1500, currency: 'usd', payment_intent: 'pi_fixture' } });
+  const response = await h.post({ action: 'cancel_order', order_id: 'order-fixture' });
+  const data = await response.json();
+  assert.equal(data.refunded, true);
+  assert.equal(data.amount_cents, 1500);
+});
+
+test('refund webhook reads current provider state before recording an older event', async () => {
+  const h = harness({ refund: { id: 're_fixture', metadata: { order_id: 'order-fixture' }, status: 'succeeded', amount: 1500, currency: 'usd', payment_intent: 'pi_fixture' } });
+  const event = { id: 'evt_refund', type: 'refund.updated', data: { object: { id: 're_fixture', status: 'pending', metadata: { order_id: 'order-fixture' } } } };
+  assert.equal((await h.webhook(event)).status, 200);
+  assert.equal(h.fetches[0].opts.method, 'GET');
+  assert.equal(h.calls[0].name, 'record_order_refund');
+  assert.equal(h.calls[0].args.p_status, 'succeeded');
+});
+
 test('all inline browser scripts still parse and vendor screens remain defined', () => {
   for (const file of ['index.html', 'vendor_app.html', 'admin_app.html']) {
     const html = readFileSync(new URL('../' + file, import.meta.url), 'utf8');

@@ -6,21 +6,22 @@ update public.orders set refund_status = 'needs_review'
 where status = 'cancelled' and payment_intent_id is not null;
 
 create or replace function public.claim_order_cancellation(p_order_id uuid, p_vendor_id uuid, p_student_id uuid)
-returns public.orders language plpgsql security definer set search_path = '' as $$
+returns jsonb language plpgsql security definer set search_path = '' as $$
 declare o public.orders;
 begin
   if (p_vendor_id is null) = (p_student_id is null) then raise exception 'Exactly one actor required'; end if;
   select * into o from public.orders where id = p_order_id
     and (vendor_id = p_vendor_id or student_id = p_student_id) for update;
   if not found then raise exception 'Order unavailable'; end if;
-  if o.status = 'cancelled' then return o; end if;
+  if o.status = 'cancelled' then return to_jsonb(o); end if;
   if o.status not in ('placed','confirmed','ready') or (p_student_id is not null and o.status <> 'placed') then
     raise exception 'Order cannot be cancelled';
   end if;
   if o.payment_intent_id is null then raise exception 'Payment needs reconciliation'; end if;
   update public.orders set status = 'cancelled', refund_status = 'pending', cancelled_at = now(), updated_at = now()
   where id = o.id returning * into o;
-  return o;
+  -- Explicit JSON scalar gives PostgREST one object, not a table-shaped array.
+  return to_jsonb(o);
 end;
 $$;
 revoke all on function public.claim_order_cancellation(uuid,uuid,uuid) from public, anon, authenticated;

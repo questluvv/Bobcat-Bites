@@ -49,6 +49,10 @@ select public.expect_error($q$select public.apply_checkout_event('evt_bad','chec
 select public.apply_checkout_event('evt_paid','checkout.session.completed','40000000-0000-0000-0000-000000000002','cs_fixture','pi_second',1500,'usd','paid');
 select public.apply_checkout_event('evt_paid','checkout.session.completed','40000000-0000-0000-0000-000000000002','cs_fixture','pi_second',1500,'usd','paid');
 select public.claim_order_cancellation('40000000-0000-0000-0000-000000000002',null,'30000000-0000-0000-0000-000000000001');
+do $$ declare claimed jsonb; begin
+  claimed := public.claim_order_cancellation('40000000-0000-0000-0000-000000000002',null,'30000000-0000-0000-0000-000000000001');
+  if jsonb_typeof(claimed) <> 'object' or claimed->>'refund_status' <> 'pending' then raise exception 'Cancellation response shape/state'; end if;
+end $$;
 select public.record_order_refund('40000000-0000-0000-0000-000000000002','re_fixture','pi_second',1500,'usd','pending');
 select public.record_order_refund('40000000-0000-0000-0000-000000000002','re_fixture','pi_second',1500,'usd','succeeded','evt_refund');
 select public.record_order_refund('40000000-0000-0000-0000-000000000002','re_fixture','pi_second',1500,'usd','pending');

@@ -1107,7 +1107,7 @@ function render() {
       state.cart.map((l) => `<div class="item"><span>${l.qty}× ${esc(l.name)}</span><span>${money(l.unit * l.qty)}</span></div>`).join("") +
       `<div class="total"><span>Total</span><span>${money(cartTotal())}</span></div></div>
       <form class="card" onsubmit="event.preventDefault();placeOrder()"><h3 style="margin-bottom:10px">Your info</h3>
-        <input id="s_name" aria-label="Pickup name" autocomplete="given-name" placeholder="Name (shown to the truck)" value="${esc(localStorage.getItem("bb_name") || "")}">
+        <input id="s_name" aria-label="Pickup name" autocomplete="given-name" placeholder="Pickup name (for order support)" value="${esc(localStorage.getItem("bb_name") || "")}">
         <input id="s_phone" type="tel" aria-label="Phone number, optional" autocomplete="tel" placeholder="Phone (optional)">
         ${{
           on: `<div class="banner">💳 Secure card payment via Stripe — you'll get a receipt by email.</div>`,
