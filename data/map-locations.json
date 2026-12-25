@@ -23,21 +23,21 @@
     "id": "bobcat-truck-1",
     "name": "Bobcat Truck 1",
     "type": "truck",
-    "lat": null,
-    "lng": null,
-    "location_text": "UCM campus truck, name and spot to be confirmed",
+    "lat": 37.363306,
+    "lng": -120.427806,
+    "location_text": "Scholars Lane at University Avenue, by Little Lake. Name to be confirmed",
     "hours_text": "10 AM–3 PM (hours may vary)",
-    "status": "needs_confirmation"
+    "status": "confirmed"
   },
   {
     "id": "bobcat-truck-2",
     "name": "Bobcat Truck 2",
     "type": "truck",
-    "lat": null,
-    "lng": null,
-    "location_text": "UCM campus truck, name and spot to be confirmed",
+    "lat": 37.362056,
+    "lng": -120.426111,
+    "location_text": "Near Sentinel Rock and El Portal. Name to be confirmed",
     "hours_text": "10 AM–3 PM (hours may vary)",
-    "status": "needs_confirmation"
+    "status": "confirmed"
   },
   {
     "id": "bobcat-truck-3",
