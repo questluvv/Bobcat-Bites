@@ -65,6 +65,10 @@ self.addEventListener("fetch", (e) => {
   // Never intercept API/data calls — always live
   if (url.hostname.endsWith("supabase.co")) return;
   if (e.request.method !== "GET") return;
+  // Map tiles are cross-origin images: every pan would add dozens of opaque
+  // entries that browsers count at megabytes each against the storage quota,
+  // and nothing here ever evicts them. The browser's own cache handles tiles.
+  if (url.hostname === "tile.openstreetmap.org") return;
 
   e.respondWith(
     fetch(e.request)

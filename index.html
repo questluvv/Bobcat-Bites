@@ -1071,7 +1071,7 @@ function render() {
           <button type="button" class="link" style="padding:0" onclick="retryPay()">Try again</button></div>`
       : "";
     v.innerHTML = launchBanner +
-      `<h2>Food trucks on campus</h2>` +
+      `<h2 style="display:flex;align-items:center;justify-content:space-between">Food trucks on campus <a class="pillbtn" style="display:flex;align-items:center;text-decoration:none" href="map.html">Food map</a></h2>` +
       (!state.trucksLoaded ? `<div class="empty">Loading trucks…</div>` :
       state.trucks.length ? state.trucks.map((t) => `
         <div class="card truck ${canOrder(t) ? "" : "unorderable"}" onclick="openTruck('${t.id}')">
