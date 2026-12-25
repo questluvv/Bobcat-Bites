@@ -6,7 +6,7 @@
     "lat": 37.319188,
     "lng": -120.502720,
     "location_text": "1997 W Olive Ave, Merced, CA 95348",
-    "hours_text": "10 AM–3 PM (hours may vary)",
+    "hours_text": "Hours to be confirmed",
     "status": "confirmed"
   },
   {
@@ -38,16 +38,6 @@
     "location_text": "Near Sentinel Rock and El Portal. Name to be confirmed",
     "hours_text": "10 AM–3 PM (hours may vary)",
     "status": "confirmed"
-  },
-  {
-    "id": "bobcat-truck-3",
-    "name": "Bobcat Truck 3",
-    "type": "truck",
-    "lat": null,
-    "lng": null,
-    "location_text": "UCM campus truck, name and spot to be confirmed",
-    "hours_text": "10 AM–3 PM (hours may vary)",
-    "status": "needs_confirmation"
   },
   {
     "id": "yablokoff-wallace-dining-center",
