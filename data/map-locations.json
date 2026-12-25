@@ -11,11 +11,21 @@
   },
   {
     "id": "scholars-lane",
-    "name": "Scholars Lane",
-    "type": "food_spot",
+    "name": "Scholars Lane food trucks",
+    "type": "truck",
     "lat": null,
     "lng": null,
-    "location_text": "UC Merced campus, exact spot to be confirmed",
+    "location_text": "Scholars Lane, across from Little Lake and next to the dining center",
+    "hours_text": "Hours to be confirmed",
+    "status": "needs_confirmation"
+  },
+  {
+    "id": "ucm-campus-trucks",
+    "name": "UCM campus food trucks",
+    "type": "truck",
+    "lat": null,
+    "lng": null,
+    "location_text": "Small trucks at different spots around campus, locations to be confirmed",
     "hours_text": "Hours to be confirmed",
     "status": "needs_confirmation"
   },

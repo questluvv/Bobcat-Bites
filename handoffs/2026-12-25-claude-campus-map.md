@@ -9,7 +9,7 @@
 - `.assetsignore`: `handoffs/` is not published.
 
 ## State to know about
-The map has **zero pins** today, because no coordinates are confirmed. It says so on the map and in the list, and all three places appear as cards marked "Location to be confirmed".
+The map has **zero pins** today, because no coordinates are confirmed. It says so on the map and in the list, and all four places appear as cards marked "Location to be confirmed".
 
 ## Verified (local http server, headless Chrome, 2026-12-25)
 38 of 38 scripted checks passed, and screenshots were reviewed. 390px phone and 1280px desktop: tiles, attribution, zero-pin state, filters, popups, cards. Phone only: sheet tap and drag, Find me granted, far from campus, denied and unavailable, broken JSON with retry, Leaflet blocked, the index.html button and the back link. Also layout at 320px and in landscape.
@@ -25,8 +25,9 @@ The map has **zero pins** today, because no coordinates are confirmed. It says s
 ## Needed from Quest
 Latitude and longitude, plus hours, for each:
 1. Daily Dough Pizza (1997 W Olive Ave, Merced, CA 95348)
-2. Scholars Lane
-3. Yablokoff-Wallace Dining Center
+2. Scholars Lane food trucks (third-party trucks, across from Little Lake and next to the dining center, per Quest)
+3. UCM campus food trucks (Quest to list each truck and spot; replace this entry with one per truck)
+4. Yablokoff-Wallace Dining Center
 
 For the two campus places, also a short `location_text`, and whether "food_spot" is the right type.
 
