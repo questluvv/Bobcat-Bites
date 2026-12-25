@@ -9,12 +9,14 @@
 - `.assetsignore`: `handoffs/` is not published.
 
 ## State to know about
-Three of the four places have **approximate pins**, approved by Quest and taken from OpenStreetMap on 2026-12-25. They stay `needs_confirmation`, so they show dashed with "Location to be confirmed":
+Three places have pins, taken from OpenStreetMap and confirmed by Quest on 2026-12-25:
 - Daily Dough Pizza: OSM address 1997 West Olive Avenue (way 1337631974)
 - Yablokoff-Wallace Dining Center: center of OSM "Wallace Dining Center" (way 311712106)
 - Scholars Lane food trucks: a point on Scholars Lane between the dining center and Little Lake, from Quest's description
 
-UCM campus food trucks have no pin yet.
+**Placeholders, not facts:**
+- "Bobcat Truck 1", "2" and "3" are filler names for the small UCM trucks. The number of trucks is also a guess. They have no pins.
+- Every place shows "10 AM–3 PM (hours may vary)", a stand-in from Quest. For Daily Dough this conflicts with the menu, which says slices are served 11:30 AM–8:00 PM.
 
 ## Verified (local http server, headless Chrome, 2026-12-25)
 46 of 46 scripted checks passed, and screenshots were reviewed. 390px phone and 1280px desktop: tiles, attribution, zero-pin state, filters, popups, cards. Phone only: sheet tap and drag, Find me granted, far from campus, denied and unavailable, broken JSON with retry, Leaflet blocked, the index.html button and the back link. Also layout at 320px and in landscape.
@@ -28,9 +30,8 @@ UCM campus food trucks have no pin yet.
 - A real phone, Safari/iOS and Firefox.
 
 ## Needed from Quest
-1. Check the three approximate pins, then set `status` to `"confirmed"`.
-2. Hours for every place.
-3. UCM campus food trucks: each truck's name, spot and hours. Replace this entry with one per truck.
+1. Real hours for every place, Daily Dough first.
+2. The small UCM trucks: how many, and each one's name, spot and hours.
 
 To add a pin, set `lat` and `lng` as plain numbers (longitude is negative here) and `status` to `"confirmed"`. A pin with coordinates but still `"needs_confirmation"` shows faded and dashed. Coordinates outside the Merced area are ignored with a console warning.
 
