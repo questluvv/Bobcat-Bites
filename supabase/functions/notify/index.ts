@@ -342,8 +342,24 @@ Deno.serve(async (req: Request) => {
       if (!o?.payment_intent_id) {
         return json({ ok: true, sent: 0, note: "cancelled before payment — nothing to tell the student" });
       }
-      title = o.refund_status === "succeeded" ? "Order cancelled - refund succeeded" : "Order cancelled - check refund status";
-      message = o.refund_status === "succeeded" ? "Your order is cancelled and Stripe reports a successful refund. Your bank may take several business days to post it." : "Your order is cancelled. The refund is not confirmed yet. Check Orders or contact support.";
+      // The refund runs right after this. If it has already settled, its own
+      // message below covers it, so do not follow it with an older one.
+      if (o.refund_status === "succeeded" || o.refund_status === "failed") {
+        return json({ ok: true, sent: 0, note: "refund already settled - covered by the refund message" });
+      }
+      title = "Order cancelled";
+      message = "Your Bobcat Bites order was cancelled. We've started your full refund and will tell you when it goes through.";
+      fallbackTemplate = "sms_order_confirmation";
+    }
+
+    // Sent by the stripe function once the refund result is recorded.
+    else if (new_status === "refund_succeeded") {
+      title = "Refund sent 💳";
+      message = "Your Bobcat Bites order was cancelled and refunded in full. It can take 5-10 business days to appear on your card.";
+      fallbackTemplate = "sms_order_confirmation";
+    } else if (new_status === "refund_failed") {
+      title = "Your refund needs attention";
+      message = "Your Bobcat Bites order was cancelled, but the refund didn't go through. Please contact support so we can fix it.";
       fallbackTemplate = "sms_order_confirmation";
     }
 

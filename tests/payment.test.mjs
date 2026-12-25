@@ -6,11 +6,11 @@ import { stripTypeScriptTypes } from 'node:module';
 import { createHmac, webcrypto } from 'node:crypto';
 
 const source = readFileSync(new URL('../supabase/functions/stripe/index.ts', import.meta.url), 'utf8');
-function harness({ rpcError = null, claim = null, refund = null, fromResult = {}, fromResults = {} } = {}) {
+function harness({ rpcError = null, claim = null, refund = null, outcome = null, respond = null, logs = [], fromResult = {}, fromResults = {} } = {}) {
   const calls = [], fetches = [];
   let handler;
   const db = {
-    rpc: async (name, args) => { calls.push({ name, args }); return { error: rpcError, data: claim }; },
+    rpc: async (name, args) => { calls.push({ name, args }); return { error: rpcError, data: name === 'record_order_refund' ? outcome : claim }; },
     from: (table) => {
       calls.push({ table });
       const q = new Proxy({}, { get: (_, key) => key === 'then'
@@ -21,9 +21,9 @@ function harness({ rpcError = null, claim = null, refund = null, fromResult = {}
     auth: { getUser: async () => ({ data: { user: { id: 'vendor-user' } } }) },
   };
   const context = vm.createContext({
-    createClient: () => db, Request, Response, URL, URLSearchParams, TextEncoder,
-    crypto: webcrypto, console: { log() {}, error() {} },
-    fetch: async (url, opts) => { fetches.push({ url, opts }); return Response.json(refund); },
+    createClient: () => db, Request, Response, URL, URLSearchParams, TextEncoder, AbortSignal,
+    crypto: webcrypto, console: { log() {}, error: (...a) => logs.push(a.join(' ')) },
+    fetch: async (url, opts) => { fetches.push({ url, opts }); return respond?.(url, opts) ?? Response.json(refund); },
     Deno: { env: { get: (name) => ({ STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' })[name] ?? 'fixture' }, serve: (fn) => { handler = fn; } },
   });
   vm.runInContext(stripTypeScriptTypes(source.replace(/^import .*;\r?\n/m, ''), { mode: 'strip' }), context);
@@ -138,6 +138,68 @@ test('refund webhook reads current provider state before recording an older even
   assert.equal(h.fetches[0].opts.method, 'GET');
   assert.equal(h.calls[0].name, 'record_order_refund');
   assert.equal(h.calls[0].args.p_status, 'succeeded');
+});
+
+const cancelFixture = { fromResult: { data: { id: 'vendor-fixture' } },
+  claim: { id: 'order-fixture', total_cents: 1750, payment_intent_id: 'pi_fixture', refund_status: 'pending' } };
+const alreadyRefunded = (refunds) => (url, opts) => {
+  if (String(url).includes('/functions/v1/notify')) return Response.json({ ok: true });
+  return opts.method === 'GET' ? Response.json({ data: refunds })
+    : Response.json({ error: { code: 'charge_already_refunded', message: 'Charge has already been refunded.' } }, { status: 400 });
+};
+const notifies = (h) => h.fetches.filter(f => String(f.url).includes('/functions/v1/notify'));
+
+test('a refund already made in the Stripe dashboard is found and recorded to the cent', async () => {
+  const h = harness({ ...cancelFixture, outcome: 'succeeded', respond: alreadyRefunded([
+    { id: 're_dashboard', status: 'succeeded', amount: 1750, currency: 'usd', payment_intent: 'pi_fixture' }]) });
+  const response = await h.post({ action: 'cancel_order', order_id: 'order-fixture' });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, refunded: true, refund_status: 'succeeded', amount_cents: 1750 });
+  const recorded = h.calls.find(c => c.name === 'record_order_refund').args;
+  assert.equal(recorded.p_refund_id, 're_dashboard');
+  assert.equal(recorded.p_amount, 1750);
+});
+test('partial dashboard refunds are never recorded as a full refund, and the cause is logged', async () => {
+  const logs = [];
+  const h = harness({ ...cancelFixture, logs, respond: alreadyRefunded([
+    { id: 're_a', status: 'succeeded', amount: 1000 }, { id: 're_b', status: 'succeeded', amount: 750 }]) });
+  assert.equal((await h.post({ action: 'cancel_order', order_id: 'order-fixture' })).status, 502);
+  assert.ok(!h.calls.some(c => c.name === 'record_order_refund'));
+  assert.match(logs.join('\n'), /not as one full refund/);
+});
+test('the student is told the refund result once, and only when it changes', async () => {
+  const refund = { id: 're_fixture', status: 'succeeded', amount: 1750, currency: 'usd', payment_intent: 'pi_fixture' };
+  const changed = harness({ ...cancelFixture, refund, outcome: 'succeeded' });
+  await changed.post({ action: 'cancel_order', order_id: 'order-fixture' });
+  assert.equal(notifies(changed).length, 1);
+  assert.equal(JSON.parse(notifies(changed)[0].opts.body).new_status, 'refund_succeeded');
+  const repeat = harness({ ...cancelFixture, refund, outcome: null });
+  await repeat.post({ action: 'cancel_order', order_id: 'order-fixture' });
+  assert.equal(notifies(repeat).length, 0);
+});
+test('a failed student message never turns a completed refund into an error', async () => {
+  const logs = [];
+  const refund = { id: 're_fixture', status: 'succeeded', amount: 1750, currency: 'usd', payment_intent: 'pi_fixture' };
+  const h = harness({ ...cancelFixture, logs, outcome: 'succeeded',
+    respond: (url) => String(url).includes('/functions/v1/notify') ? new Response('no', { status: 403 }) : Response.json(refund) });
+  const response = await h.post({ action: 'cancel_order', order_id: 'order-fixture' });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).amount_cents, 1750);
+  assert.match(logs.join('\n'), /notify returned 403/);
+});
+test('payment failures log the real cause without returning it to the caller', async () => {
+  const logs = [];
+  const h = harness({ logs, rpcError: { message: 'private database detail' } });
+  const response = await h.webhook(paidEvent());
+  assert.equal(response.status, 500);
+  assert.match(logs.join('\n'), /private database detail/);
+  assert.doesNotMatch(await response.text(), /private database detail/);
+});
+test('pickup is one tap and the shared-device control exists', () => {
+  const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  assert.doesNotMatch(read('vendor_app.html'), /p_pickup_code|prompt\("Enter the pickup code/);
+  assert.match(read('index.html'), /onclick="clearOrderAccess\(\)"/);
+  assert.match(read('index.html'), /async function clearOrderAccess\(/);
 });
 
 test('all inline browser scripts still parse and vendor screens remain defined', () => {

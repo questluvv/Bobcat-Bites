@@ -997,6 +997,34 @@ async function studentCancel(id) {
   loadOrders();
 }
 
+// For shared devices. Orders are tied to this browser's device_key, so removing
+// it is what removes access. Nothing is cancelled on the server.
+async function clearOrderAccess() {
+  const active = state.orders.some((o) => !["picked_up", "cancelled"].includes(o.status));
+  if (!confirm(active
+    ? "You still have an order in progress. If you clear access, you'll lose its pickup code and updates on this device. The order won't be cancelled.\n\nClear anyway?"
+    : "Remove your orders and name from this device? You won't be able to see these orders here again.")) return;
+  try {
+    const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    const sub = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
+    if (sub) {
+      const res = await fetch(SUBSCRIBE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_key: deviceKey, subscription: sub.toJSON(), unsubscribe: true }),
+      });
+      if (!res.ok) console.error("[push] server unsubscribe rejected:", res.status);
+      await sub.unsubscribe();
+    }
+  } catch (e) {
+    console.error("[push] unsubscribe failed:", e?.message ?? e);
+    return toast("Couldn't turn off alerts for this device. Check your connection and try again.", "error");
+  }
+  localStorage.removeItem("bb_device_key");
+  localStorage.removeItem("bb_name");
+  location.reload(); // Starts again with a new device_key and nothing in memory.
+}
+
 async function loadOrders() {
   try {
     const res = await api({ action: "my_orders", device_key: deviceKey });
@@ -1125,7 +1153,7 @@ function render() {
   }
   if (state.screen === "orders") {
     const canAskNotify = "Notification" in window && Notification.permission === "default";
-    v.innerHTML = `<h2>My orders</h2><p class="muted">Orders are linked to this browser. On a shared device, clear your order access when finished. Clearing it removes access here; it does not cancel an order.</p>` +
+    v.innerHTML = `<h2>My orders</h2>` +
       (canAskNotify ? `<div class="banner">🔔 <a href="javascript:void(0)" onclick="requestNotifyPermission()" style="color:inherit;font-weight:700">Turn on notifications</a> to know the moment your order's confirmed or ready.</div>` : "") +
       (state.orders.length ? state.orders.map((o) => {
         const cd = o.status === "confirmed" ? countdownFor(o) : null;
@@ -1143,7 +1171,8 @@ function render() {
           ${o.status === "ready" ? `<div class="banner warn" style="font-weight:700">🎉 Ready! Show this code at the window:</div>` : ""}
           ${o.status !== "cancelled" && o.status !== "picked_up" && o.status !== "pending_payment" ? `<div class="code">${esc(o.pickup_code || "")}</div>` : ""}
         </div>`;
-      }).join("") : `<div class="empty">No orders yet.<br>Hit the Trucks tab and grab something 🌯</div>`);
+      }).join("") : `<div class="empty">No orders yet.<br>Hit the Trucks tab and grab something 🌯</div>`) +
+      (state.orders.length ? `<p class="muted" style="text-align:center">Using a shared device? <button class="link" onclick="clearOrderAccess()">Clear my orders from it</button></p>` : "");
   }
 }
 // Coming back from Stripe Checkout?

@@ -30,12 +30,13 @@ grant execute on function public.claim_order_cancellation(uuid,uuid,uuid) to ser
 create or replace function public.record_order_refund(
   p_order_id uuid, p_refund_id text, p_payment_intent text, p_amount integer,
   p_currency text, p_status text, p_event_id text default null
-) returns void language plpgsql security definer set search_path = '' as $$
-declare o public.orders; next_status text;
+) returns text language plpgsql security definer set search_path = '' as $$
+-- Returns the new refund status when this call changed it, otherwise null.
+declare o public.orders; next_status text; changed text;
 begin
   select * into o from public.orders where id = p_order_id for update;
   if not found then raise exception 'Order unavailable'; end if;
-  if p_event_id is not null and exists(select 1 from public.payment_webhook_events where event_id = p_event_id) then return; end if;
+  if p_event_id is not null and exists(select 1 from public.payment_webhook_events where event_id = p_event_id) then return null; end if;
   if o.status <> 'cancelled' or o.payment_intent_id is distinct from p_payment_intent
      or o.total_cents is distinct from p_amount or p_currency is distinct from 'usd'
      or nullif(p_refund_id,'') is null
@@ -50,12 +51,14 @@ begin
   if o.refund_status <> 'succeeded' and not (o.refund_status = 'failed' and next_status = 'pending') then
     update public.orders set refund_id = p_refund_id, refund_status = next_status, updated_at = now() where id = o.id;
     if o.refund_status is distinct from next_status then
+      changed := next_status;
       insert into public.order_status_events(order_id,status,note) values(o.id,'cancelled','refund ' || next_status);
     end if;
   end if;
   if p_event_id is not null then
     insert into public.payment_webhook_events(event_id,order_id,event_type) values(p_event_id,o.id,'refund.updated');
   end if;
+  return changed;
 end;
 $$;
 revoke all on function public.record_order_refund(uuid,text,text,integer,text,text,text) from public, anon, authenticated;

@@ -4,7 +4,9 @@
 //   STRIPE_SECRET_KEY       sk_test_... to start, sk_live_... when ready
 //   STRIPE_WEBHOOK_SECRET   whsec_... from the webhook endpoint pointing to
 //                           https://<project>.supabase.co/functions/v1/stripe/webhook
-//                           (events: checkout.session.completed, checkout.session.expired)
+//                           (events: checkout.session.completed, checkout.session.expired,
+//                           checkout.session.async_payment_succeeded, refund.created,
+//                           refund.updated, refund.failed)
 //   NOTE: webhook endpoints are PER MODE. A live-mode endpoint receives nothing
 //   while the key is sk_test_ — create a test-mode endpoint and use ITS whsec_.
 // Optional:
@@ -88,8 +90,51 @@ async function stripe(path: string, params?: Record<string, unknown>, method = "
     body: method === "GET" ? undefined : form(params ?? {}),
   });
   const body = await res.json();
-  if (!res.ok) throw new Error(body?.error?.message || "Stripe error");
+  if (!res.ok) throw Object.assign(new Error(body?.error?.message || "Stripe error"), { code: body?.error?.code });
   return body;
+}
+
+// A refund issued by hand in the Stripe Dashboard, or by us longer ago than the
+// idempotency key lasts, makes a new refund request fail. The money has already
+// gone back, so find that refund and record it instead of staying "pending".
+async function createOrFindRefund(order: { id: string; payment_intent_id: string; total_cents: number }) {
+  try {
+    return await stripe("refunds", {
+      payment_intent: order.payment_intent_id, reverse_transfer: true,
+      refund_application_fee: true, metadata: { order_id: order.id },
+    }, "POST", "refund_" + order.id);
+  } catch (e) {
+    if ((e as { code?: string }).code !== "charge_already_refunded") throw e;
+    const list = await stripe("refunds?limit=100&payment_intent=" + encodeURIComponent(order.payment_intent_id), undefined, "GET");
+    // Only a single refund for the whole order counts. Several partial refunds
+    // need a person to look at them.
+    const full = list.data?.find((r: any) => r.amount === order.total_cents && r.status === "succeeded");
+    if (!full) throw new Error("Already refunded in Stripe, but not as one full refund; reconcile by hand");
+    return full;
+  }
+}
+
+// record_order_refund returns the new status only when it changed, so a webhook
+// and a direct response for the same refund cannot both message the student.
+async function notifyRefundOutcome(orderId: string, outcome: unknown) {
+  if (outcome !== "succeeded" && outcome !== "failed") return;
+  try {
+    const { data: order, error } = await admin.from("orders").select("students(phone)").eq("id", orderId).maybeSingle();
+    if (error) throw error;
+    const res = await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-notify-secret": Deno.env.get("NOTIFY_SECRET") ?? "" },
+      body: JSON.stringify({
+        event: "status_change", order_id: orderId, new_status: "refund_" + outcome,
+        customer_phone: (order as any)?.students?.phone ?? null,
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error("notify returned " + res.status);
+  } catch (e) {
+    // The refund is already recorded and shows in My orders; never undo it here.
+    console.error("[refund] student message failed for order", orderId, "-", (e as Error)?.message ?? e);
+  }
 }
 
 async function verifyStripeSig(payload: string, header: string | null, toleranceSec = 300): Promise<boolean> {
@@ -179,17 +224,18 @@ Deno.serve(async (req) => {
         // Fetch current provider state so an older event cannot rewind a refund.
         const refund = await stripe("refunds/" + session.id, undefined, "GET");
         if (refund.metadata?.order_id !== orderId) throw new Error("Refund mismatch");
-        const { error } = await admin.rpc("record_order_refund", {
+        const { data: outcome, error } = await admin.rpc("record_order_refund", {
           p_order_id: orderId, p_refund_id: refund.id, p_payment_intent: refund.payment_intent,
           p_amount: refund.amount, p_currency: refund.currency, p_status: refund.status,
           p_event_id: event.id,
         });
         if (error) throw error;
+        await notifyRefundOutcome(orderId, outcome);
       }
       return json({ received: true });
-    } catch {
+    } catch (e) {
       // Acknowledge only a committed transition/inbox record. Stripe retries 5xx.
-      console.error("[webhook] processing failed; retry and reconciliation required");
+      console.error("[webhook] processing failed; Stripe will retry:", (e as Error)?.message ?? e);
       return json({ error: "Webhook processing failed" }, 500);
     }
   }
@@ -284,6 +330,7 @@ Deno.serve(async (req) => {
       const { data: order, error: claimError } = await admin.rpc("claim_order_cancellation", {
         p_order_id: orderId, p_vendor_id: vendorId, p_student_id: studentId,
       });
+      if (claimError) console.error("[cancel] claim rejected for order", orderId, "-", claimError.message);
       if (claimError) return json({ error: "Order cannot be cancelled. Refresh to check its status." }, 409);
       if (order.refund_status === "succeeded") return json({ ok: true, refunded: true, amount_cents: order.total_cents });
       if (order.refund_status !== "pending" || !order.payment_intent_id) {
@@ -293,19 +340,17 @@ Deno.serve(async (req) => {
         // Once a refund ID exists, retrieve it rather than creating another.
         const refund = order.refund_id
           ? await stripe("refunds/" + order.refund_id, undefined, "GET")
-          : await stripe("refunds", {
-              payment_intent: order.payment_intent_id, reverse_transfer: true,
-              refund_application_fee: true, metadata: { order_id: order.id },
-            }, "POST", "refund_" + order.id);
-        const { error } = await admin.rpc("record_order_refund", {
+          : await createOrFindRefund(order);
+        const { data: outcome, error } = await admin.rpc("record_order_refund", {
           p_order_id: order.id, p_refund_id: refund.id, p_payment_intent: refund.payment_intent,
           p_amount: refund.amount, p_currency: refund.currency, p_status: refund.status,
         });
         if (error) throw error;
+        await notifyRefundOutcome(order.id, outcome);
         return json({ ok: true, refunded: refund.status === "succeeded",
           refund_status: refund.status, amount_cents: refund.status === "succeeded" ? order.total_cents : 0 });
-      } catch {
-        console.error("[refund] pending cancellation requires retry/reconciliation");
+      } catch (e) {
+        console.error("[refund] not confirmed for order", order.id, "-", (e as Error)?.message ?? e);
         return json({ error: "Order cancelled. Refund is not confirmed; check Orders or contact support.", code: "refund_pending" }, 502);
       }
     }

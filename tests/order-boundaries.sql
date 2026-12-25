@@ -34,13 +34,12 @@ select public.expect_error('select * from public.stuck_payments','permission den
 select public.expect_error($q$insert into public.order_status_events(order_id,status) values('40000000-0000-0000-0000-000000000001','picked_up')$q$,'permission denied%');
 select public.expect_error($q$update public.orders set total_cents=1 where id='40000000-0000-0000-0000-000000000001'$q$,'permission denied%');
 select public.expect_error($q$select public.vendor_transition_order('40000000-0000-0000-0000-000000000002','confirmed',10)$q$,'Order unavailable%');
-select public.expect_error($q$select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','picked_up',null,'1234')$q$,'Order already moved%');
+select public.expect_error($q$select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','picked_up')$q$,'Order already moved%');
 select public.expect_error($q$select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','confirmed',0)$q$,'ETA must%');
 select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','confirmed',10);
 select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','ready');
-select public.expect_error($q$select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','picked_up',null,'wrong')$q$,'Pickup code does not match%');
-select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','picked_up',null,'1234');
-select public.expect_error($q$select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','picked_up',null,'1234')$q$,'Order already moved%');
+select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','picked_up');
+select public.expect_error($q$select public.vendor_transition_order('40000000-0000-0000-0000-000000000001','picked_up')$q$,'Order already moved%');
 reset role;
 
 set local role service_role;
@@ -53,11 +52,17 @@ do $$ declare claimed jsonb; begin
   claimed := public.claim_order_cancellation('40000000-0000-0000-0000-000000000002',null,'30000000-0000-0000-0000-000000000001');
   if jsonb_typeof(claimed) <> 'object' or claimed->>'refund_status' <> 'pending' then raise exception 'Cancellation response shape/state'; end if;
 end $$;
-select public.record_order_refund('40000000-0000-0000-0000-000000000002','re_fixture','pi_second',1500,'usd','pending');
-select public.record_order_refund('40000000-0000-0000-0000-000000000002','re_fixture','pi_second',1500,'usd','succeeded','evt_refund');
-select public.record_order_refund('40000000-0000-0000-0000-000000000002','re_fixture','pi_second',1500,'usd','pending');
+do $$ declare oid uuid := '40000000-0000-0000-0000-000000000002'; begin
+  -- Only the call that changes the status reports it, so the student hears once.
+  if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','pending') is not null then raise exception 'Unchanged pending reported'; end if;
+  if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','succeeded','evt_refund') is distinct from 'succeeded' then raise exception 'Success not reported'; end if;
+  if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','succeeded','evt_refund') is not null then raise exception 'Repeat event reported'; end if;
+  if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','succeeded') is not null then raise exception 'Repeat success reported'; end if;
+  if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','pending') is not null then raise exception 'Rewind reported'; end if;
+end $$;
 reset role;
 do $$ begin
+  if not exists(select 1 from public.order_status_events where order_id='40000000-0000-0000-0000-000000000001' and note='ETA 10 min') then raise exception 'ETA missing from timeline'; end if;
   if (select count(*) from public.order_status_events where order_id='40000000-0000-0000-0000-000000000001' and status='picked_up') <> 1 then raise exception 'Duplicate pickup audit'; end if;
   if (select count(*) from public.payment_webhook_events where event_id='evt_paid') <> 1 then raise exception 'Duplicate payment inbox'; end if;
   if (select count(*) from public.payment_webhook_events where event_id='evt_bad') <> 0 then raise exception 'Failed event persisted'; end if;

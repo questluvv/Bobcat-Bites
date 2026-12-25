@@ -22,7 +22,8 @@ returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if tg_op = 'INSERT' or new.status is distinct from old.status then
     insert into public.order_status_events(order_id, status, note)
-    values (new.id, new.status, 'server transition');
+    values (new.id, new.status, case when new.status = 'confirmed' and new.eta_minutes is not null
+      then 'ETA ' || new.eta_minutes || ' min' else 'server transition' end);
   end if;
   return new;
 end;
@@ -32,9 +33,10 @@ create trigger trg_audit_order_transition after insert or update of status on pu
 for each row execute function public.audit_order_transition();
 
 -- Vendor identity comes from the verified JWT, never a vendor_id from a browser.
+-- Pickup is one tap: the vendor compares the code shown on both screens by eye.
 -- A row lock serializes pickup against another pickup or cancellation.
 create or replace function public.vendor_transition_order(
-  p_order_id uuid, p_status text, p_eta_minutes integer default null, p_pickup_code text default null
+  p_order_id uuid, p_status text, p_eta_minutes integer default null
 ) returns void language plpgsql security definer set search_path = '' as $$
 declare o public.orders; expected text;
 begin
@@ -50,9 +52,6 @@ begin
   if p_status = 'confirmed' and (p_eta_minutes is null or p_eta_minutes < 1 or p_eta_minutes > 180) then
     raise exception 'ETA must be 1 to 180 minutes';
   end if;
-  if p_status = 'picked_up' and (p_pickup_code is null or o.pickup_code is null or p_pickup_code <> o.pickup_code) then
-    raise exception 'Pickup code does not match';
-  end if;
   update public.orders set status = p_status, updated_at = now(),
     eta_minutes = case when p_status = 'confirmed' then p_eta_minutes else eta_minutes end,
     confirmed_at = case when p_status = 'confirmed' then now() else confirmed_at end,
@@ -61,8 +60,8 @@ begin
   where id = o.id;
 end;
 $$;
-revoke all on function public.vendor_transition_order(uuid,text,integer,text) from public, anon;
-grant execute on function public.vendor_transition_order(uuid,text,integer,text) to authenticated;
+revoke all on function public.vendor_transition_order(uuid,text,integer) from public, anon;
+grant execute on function public.vendor_transition_order(uuid,text,integer) to authenticated;
 
 -- Durable inbox: store event identifiers only, never raw customer/payment payloads.
 create table public.payment_webhook_events (

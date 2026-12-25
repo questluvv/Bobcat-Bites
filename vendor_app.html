@@ -552,22 +552,21 @@ async function cancelOrder(id, started) {
     const r = await stripeApi({ action: "cancel_order", order_id: id });
     toast(r.refunded ? "Order cancelled - refund succeeded" : "Order cancelled - check refund status in Orders");
   } catch (e) {
+    console.error("[orders] cancel failed for", id, "-", e?.message ?? e);
     toast("Could not complete cancellation. Refresh and check the order before retrying.", "error");
   }
   loadOrders();
 }
 
 async function setOrder(id, status, extra = {}) {
-  let code = null;
-  if (status === "picked_up") {
-    code = prompt("Enter the pickup code shown on the student's order:");
-    if (code === null) return;
-  }
   const { error } = await sb.rpc("vendor_transition_order", {
     p_order_id: id, p_status: status,
-    p_eta_minutes: extra.eta_minutes ?? null, p_pickup_code: code,
+    p_eta_minutes: extra.eta_minutes ?? null,
   });
-  if (error) toast("Order could not move. Check its status and pickup code, then retry.", "error");
+  if (error) {
+    console.error("[orders] could not move", id, "to", status, "-", error.message);
+    toast("Order could not move. Check its status, then retry.", "error");
+  }
   await loadOrders();
 }
 let etaOrderId = null, etaChoice = null;
