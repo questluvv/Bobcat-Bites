@@ -42,3 +42,11 @@ README.md
 STRIPE-SETUP.md
 BOBCAT_1.pdf
 menu-redesign-spec.md
+
+# Agent rules, coordination files and internal docs.
+AGENTS.md
+CLAUDE.md
+TASKS.md
+claims/
+handoffs/
+docs/
