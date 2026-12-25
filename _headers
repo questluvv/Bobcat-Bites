@@ -44,6 +44,14 @@
   Cache-Control: public, max-age=0, must-revalidate
 /404.html
   Cache-Control: public, max-age=0, must-revalidate
+# The food map, at both the file name and the /map address it is served from,
+# and its pins, which are edited by hand and must show up straight away.
+/map.html
+  Cache-Control: public, max-age=0, must-revalidate
+/map
+  Cache-Control: public, max-age=0, must-revalidate
+/data/map-locations.json
+  Cache-Control: public, max-age=0, must-revalidate
 
 # Menu photos never change in place — a new photo means a new filename — so they
 # can be cached hard. They are also the heaviest thing on the menu screen, which

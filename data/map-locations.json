@@ -1,0 +1,32 @@
+[
+  {
+    "id": "daily-dough",
+    "name": "Daily Dough Pizza",
+    "type": "truck",
+    "lat": null,
+    "lng": null,
+    "location_text": "1997 W Olive Ave, Merced, CA 95348",
+    "hours_text": "Hours to be confirmed",
+    "status": "needs_confirmation"
+  },
+  {
+    "id": "scholars-lane",
+    "name": "Scholars Lane",
+    "type": "food_spot",
+    "lat": null,
+    "lng": null,
+    "location_text": "UC Merced campus, exact spot to be confirmed",
+    "hours_text": "Hours to be confirmed",
+    "status": "needs_confirmation"
+  },
+  {
+    "id": "yablokoff-wallace-dining-center",
+    "name": "Yablokoff-Wallace Dining Center",
+    "type": "food_spot",
+    "lat": null,
+    "lng": null,
+    "location_text": "UC Merced campus, exact spot to be confirmed",
+    "hours_text": "Hours to be confirmed",
+    "status": "needs_confirmation"
+  }
+]

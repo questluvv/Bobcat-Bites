@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Campus food map | Bobcat Bites</title>
+<meta name="description" content="Find food trucks and food spots around UC Merced and in town.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<!--
+  The pins are NOT in this file. To add or move one, edit data/map-locations.json:
+    type    "truck" or "food_spot"
+    lat/lng plain numbers, e.g. a latitude near 37.3 and a longitude near -120.4
+            (longitude is negative here). Leave both null if unknown: the place
+            is still listed, it just has no pin.
+    status  "confirmed" or "needs_confirmation" (faded, dashed pin)
+-->
+<style>
+  :root { --blue:#1a73e8; --blue-dark:#135cc0; --blue-light:#e8f1fd; --blue-line:#d4e4f9; --red:#e5484d; --red-dark:#b53338; --red-light:#fdecec; --bg:#f6f9fd; --ink:#17222e; --muted:#64748b; --you:#0b8a5f; }
+  * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
+  button { font-family:inherit; }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+
+  header { background:#fff; padding:10px 20px; min-height:60px; flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--blue-line); }
+  header h1 { font-size:20px; color:var(--blue-dark); display:flex; align-items:center; gap:8px; white-space:nowrap; } header h1 span { color:var(--red); }
+  .bobcat { height:1.25em; width:auto; color:var(--blue); flex:none; }
+  .bobcat .tail { transform-origin:80px 400px; transform-box:view-box; animation:bb-swish 5s ease-in-out infinite; }
+  @keyframes bb-swish {
+    0%,100% { transform:rotate(-5deg); }
+    14% { transform:rotate(1deg); }
+    28% { transform:rotate(-3deg); }
+    44% { transform:rotate(4deg); }
+    54% { transform:rotate(7deg); }
+    64% { transform:rotate(2deg); }
+    80% { transform:rotate(-6deg); }
+    92% { transform:rotate(-2deg); }
+  }
+  .back { color:var(--blue-dark); font-weight:600; font-size:14px; text-decoration:none; min-height:40px; display:flex; align-items:center; white-space:nowrap; }
+
+  /* Map on top, list underneath, sharing the height. The map really shrinks when
+     the list opens (rather than being covered), so the OpenStreetMap credit in
+     its corner stays visible in every state. */
+  .stage { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .mapwrap { flex:1; min-height:0; position:relative; isolation:isolate; }
+  #map { position:absolute; inset:0; background:#e9eef3; font-family:inherit; }
+  .leaflet-container a { color:var(--blue-dark); }
+  .leaflet-control-attribution { font-size:11px; }
+
+  .ctl { position:absolute; z-index:500; top:12px; display:flex; }
+  .ctl.views { left:12px; background:#fff; border-radius:12px; padding:3px; box-shadow:0 2px 10px rgba(23,58,110,.2); }
+  .views button { border:none; background:none; min-height:38px; padding:0 14px; border-radius:9px; font-size:14px; font-weight:700; color:var(--muted); cursor:pointer; }
+  .views button[aria-pressed="true"] { background:var(--blue-light); color:var(--blue-dark); }
+  .ctl.find { right:12px; }
+  #findme { border:none; background:var(--blue); color:#fff; min-height:44px; padding:0 16px; border-radius:12px; font-size:14px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:7px; box-shadow:0 3px 10px rgba(26,115,232,.35); }
+  #findme:disabled { opacity:.7; }
+  #mapnote { position:absolute; z-index:500; top:68px; left:12px; right:12px; display:flex; justify-content:center; pointer-events:none; }
+  #mapnote span { background:var(--ink); color:#fff; font-size:13px; font-weight:600; padding:8px 14px; border-radius:12px; text-align:center; box-shadow:0 3px 12px rgba(0,0,0,.2); }
+  #mapnote:empty { display:none; }
+  .legend { position:absolute; z-index:500; left:12px; bottom:32px; background:rgba(255,255,255,.95); border-radius:12px; padding:8px 12px; font-size:12px; font-weight:600; box-shadow:0 2px 10px rgba(23,58,110,.16); list-style:none; }
+  .legend li { display:flex; align-items:center; gap:8px; line-height:20px; }
+  .legend li[hidden] { display:none; }
+  .legend i { width:12px; height:12px; border-radius:50%; flex:none; background:var(--c); }
+  .legend .tbc { background:#fff; border:2px dashed var(--muted); }
+  .legend .you { box-shadow:inset 0 0 0 2px #fff, 0 0 0 1px var(--you); }
+
+  .panel { flex:none; height:var(--sheet,136px); position:relative; z-index:2; background:var(--bg); border-radius:18px 18px 0 0; box-shadow:0 -4px 20px rgba(23,58,110,.16); display:flex; flex-direction:column; transition:height .25s ease; overflow:hidden; }
+  .panel.open { --sheet:50%; }
+  .panel.dragging { transition:none; }
+  .grab { border:none; background:none; width:100%; padding:10px 20px 8px; cursor:pointer; text-align:left; touch-action:none; flex:none; color:inherit; }
+  .grab::before { content:""; display:block; width:40px; height:4px; border-radius:4px; background:#c3cfdd; margin:0 auto 10px; }
+  .grab .row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .grab b { font-size:17px; display:block; }
+  .chev { flex:none; color:var(--muted); transition:transform .25s; } .panel.open .chev { transform:rotate(180deg); }
+  .muted { color:var(--muted); font-size:13px; }
+  .filters { display:flex; gap:8px; padding:4px 16px 12px; flex:none; }
+  .filters button { border:1px solid var(--blue-line); background:#fff; color:var(--blue-dark); border-radius:99px; padding:0 14px; min-height:40px; font-size:14px; font-weight:700; cursor:pointer; white-space:nowrap; }
+  .filters button[aria-pressed="true"] { background:var(--blue); border-color:var(--blue); color:#fff; }
+
+  .list { flex:1; min-height:0; overflow-y:auto; padding:2px 16px calc(16px + env(safe-area-inset-bottom)); overscroll-behavior:contain; }
+  .panel:not(.open) .list { visibility:hidden; }
+  .card { background:#fff; border-radius:16px; padding:14px 16px; margin-bottom:10px; border:1px solid #eaf1fa; border-left:4px solid var(--c); box-shadow:0 1px 2px rgba(23,58,110,.06), 0 4px 14px rgba(23,58,110,.05); }
+  .card.tbc { border-left-style:dashed; }
+  .t-truck { --c:var(--blue); --cd:var(--blue-dark); --cl:var(--blue-light); }
+  .t-food_spot { --c:var(--red); --cd:var(--red-dark); --cl:var(--red-light); }
+  .top { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:4px; }
+  .top h2, .top h3 { font-size:15px; line-height:1.35; }
+  .pill { font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; white-space:nowrap; background:var(--cl); color:var(--cd); }
+  .line { font-size:13px; line-height:1.5; color:#475569; }
+  .note { display:inline-block; margin-top:8px; font-size:12px; font-weight:600; color:#4a5768; border:1px dashed #a9b6c6; border-radius:8px; padding:3px 9px; }
+  .acts { display:flex; flex-wrap:wrap; column-gap:18px; }
+  .acts:not(:empty) { margin:6px 0 -8px; }
+  .acts button, .acts a { background:none; border:none; padding:0; min-height:40px; display:inline-flex; align-items:center; color:var(--blue-dark); font-size:14px; font-weight:600; text-decoration:none; cursor:pointer; }
+  .banner { background:var(--blue-light); border:1px solid var(--blue-line); color:#1c5aa8; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.45; margin-bottom:10px; }
+  .banner.warn { background:var(--red-light); border-color:#f6c8ca; color:var(--red-dark); }
+  .banner button { background:none; border:none; color:inherit; font-weight:700; font-size:13px; text-decoration:underline; cursor:pointer; padding:0; }
+  .empty { text-align:center; color:var(--muted); padding:28px 0; font-size:14px; }
+  .foot { text-align:center; font-size:11px; line-height:1.6; color:var(--muted); padding-top:6px; } .foot a { color:inherit; }
+
+  /* Pins: a 34px teardrop whose tip marks the spot. */
+  .pin { --s:34px; }
+  .pin i { position:absolute; inset:0; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:var(--c); border:2px solid #fff; box-shadow:-2px 3px 6px rgba(0,0,0,.3); }
+  .pin svg { position:absolute; left:8px; top:8px; width:18px; height:18px; color:#fff; }
+  .pin.tbc { opacity:.9; }
+  .pin.tbc i { background:#fff; border:2px dashed var(--c); box-shadow:0 0 0 2px #fff, -3px 4px 7px 1px rgba(0,0,0,.4); }
+  .pin.tbc svg { color:var(--cd); }
+  .leaflet-popup-content-wrapper { border-radius:14px; }
+  .leaflet-popup-content { margin:14px 16px; min-width:190px; font-size:13px; }
+  .leaflet-popup-content .top { padding-right:12px; }
+
+  .toast { position:fixed; left:50%; top:128px; transform:translate(-50%,-8px); background:var(--ink); color:#fff; padding:12px 18px; border-radius:12px; font-size:14px; line-height:1.4; font-weight:600; box-shadow:0 8px 24px rgba(0,0,0,.25); opacity:0; transition:opacity .2s, transform .2s; z-index:1000; width:max-content; max-width:min(88%,420px); text-align:center; pointer-events:none; }
+  .toast.show { opacity:1; transform:translate(-50%,0); }
+  .toast.error { background:var(--red-dark); }
+
+  @media (min-width:820px) {
+    .stage { flex-direction:row-reverse; }
+    .panel, .panel.open { width:380px; height:auto; border-radius:0; box-shadow:1px 0 0 var(--blue-line); transition:none; }
+    .panel:not(.open) .list { visibility:visible; }
+    .grab { cursor:default; pointer-events:none; padding-top:18px; } .grab::before, .chev { display:none; }
+    .legend { bottom:16px; }
+  }
+  /* Landscape phones: too short to stack, so split side by side as well. */
+  @media (max-height:480px) and (min-width:560px) and (max-width:819px) {
+    .stage { flex-direction:row-reverse; }
+    .panel, .panel.open { width:300px; height:auto; border-radius:0; }
+    .panel:not(.open) .list { visibility:visible; }
+    .grab { pointer-events:none; } .chev { display:none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .bobcat .tail { animation:none; } .panel, .chev, .toast { transition:none; } }
+</style>
+</head>
+<body>
+<header><h1><!-- Cat silhouette from game-icons.net, CC BY 3.0; same mark as index.html, credited below the list. --><svg class="bobcat" viewBox="0 0 512 545" role="img" aria-label="Bobcat mascot"><defs><path id="bb-cat" fill="currentColor" d="m463.46 37.008l-30.694 50.738l-7.043-2.28c-27.146-8.797-71.525-7.15-97.6.11L321.22 87.5l-28.68-48.543c-33.63 69.254-32.264 117.56-14.79 148.574c18.71 33.208 57.378 49.09 99.117 48.574c48.743-.606 88.968-19.665 107.035-54.194c16.918-32.332 15.684-80.456-20.443-144.902zM323.935 137.594c18.45.1 29.36 15.338 31.462 36.644c-37.11 17.91-53.963 3.398-61.173-26.545c11.382-7.063 21.324-10.144 29.71-10.1zm109.26 0c8.385-.045 18.328 3.036 29.71 10.1c-7.21 29.942-24.064 44.454-61.174 26.544c2.104-21.306 13.014-36.545 31.463-36.644zm-293.553 50.96q-1.839-.014-3.66.018c-30.175.536-56.142 10.59-75.743 26.574c-43.444 35.43-57.27 100.752-12.824 166.192c20.293 33.995 44.432 54.24 70.797 64.187c32.85 12.395 66.655 8.823 99.94 4.114s65.854-10.63 96.896-8.42c31.04 2.212 62.09 10.18 90.505 41.165c19.374 21.125 46.887-1.627 23.82-24.156c-35.024-34.207-72.527-47.42-109.377-50.04s-72.2 4.698-104.207 9.228s-60.272 6.552-84.558-2.61c-14.39-5.43-28.308-14.802-41.55-31.142h351.744c13.673-52.293 14.867-106.368 1.873-142.072c-19.765 8.49-42.412 12.9-66.2 13.197h-.002c-29.85.37-59.458-6.925-82.907-22.823a426 426 0 0 0-14.292 9.685l-5.734 4.057l-5.49-4.382c-46.63-37.2-91.028-52.48-129.03-52.773z"/><clipPath id="bb-clip-body"><rect x="0" y="0" width="512" height="388"/></clipPath><clipPath id="bb-clip-tail"><rect x="0" y="388" width="512" height="157"/></clipPath></defs><g clip-path="url(#bb-clip-tail)"><g class="tail"><use href="#bb-cat"/></g></g><g clip-path="url(#bb-clip-body)"><use href="#bb-cat"/></g></svg> Bobcat <span>Bites</span></h1><a class="back" href="index.html">← Order food</a></header>
+
+<main class="stage">
+  <div class="mapwrap">
+    <div id="map" role="region" aria-label="Map of food trucks and food spots"></div>
+    <div class="ctl views" role="group" aria-label="Map area">
+      <button type="button" data-view="campus" aria-pressed="true">Campus</button>
+      <button type="button" data-view="merced" aria-pressed="false">Merced</button>
+    </div>
+    <div class="ctl find"><button type="button" id="findme"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span>Find me</span></button></div>
+    <div id="mapnote" role="status"></div>
+    <ul class="legend" aria-label="Legend">
+      <li class="t-truck"><i></i>Food truck</li>
+      <li class="t-food_spot"><i></i>Food spot</li>
+      <li><i class="tbc"></i>To be confirmed</li>
+      <li id="legend-you" hidden style="--c:var(--you)"><i class="you"></i>You</li>
+    </ul>
+  </div>
+  <section class="panel open" id="panel" aria-label="Places to eat">
+    <button type="button" class="grab" id="grab" aria-expanded="true" aria-controls="list"><span class="row"><span><b>Where to eat</b><span class="muted" id="count">Loading places…</span></span>
+      <svg class="chev" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></span></button>
+    <div class="filters" id="filters" role="group" aria-label="Filter places">
+      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="truck" aria-pressed="false">Trucks</button>
+      <button type="button" data-filter="food_spot" aria-pressed="false">Food spots</button>
+    </div>
+    <div class="list" id="list">
+      <div id="cards"></div>
+      <p class="foot">Independent student-built service. Not affiliated with UC Merced.<br>Cat mark by <a href="https://game-icons.net/" target="_blank" rel="noopener">game-icons.net</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. <a href="contact.html">Contact</a></p>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const DATA_URL = "data/map-locations.json";
+// Approximate middle of campus. Only frames the map; it is not a food location.
+const CAMPUS = [37.363035, -120.428561];
+const CAMPUS_ZOOM = 16;
+// How far the "Merced" view reaches from campus, in degrees. Also just framing:
+// town lies to the south-west, so the box leans that way.
+const TOWN_REACH = { south: 0.095, west: 0.1, north: 0.012, east: 0.015 };
+// A pin outside this box is a typo (swapped lat/lng, a dropped minus sign).
+const AREA = { south: 36.8, north: 37.9, west: -121.2, east: -119.8 };
+
+const TYPES = {
+  truck: { label: "Food truck", icon: '<path d="M1.5 5.5h12v11h-12zM13.5 9.5h4.5l4 4v3h-8.5zM6 19.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17.500 19.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>' },
+  food_spot: { label: "Food spot", icon: '<path d="M6.500 2v20M3 2v5.500a3.500 3.500 0 0 0 7 0V2M17.500 22V2c-3 1.500-4 5-4 8.500 0 2 1.500 3 4 3"/>' },
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const stacked = () => getComputedStyle(document.querySelector(".stage")).flexDirection === "column";
+
+let places = [], filter = "all", map = null, pinLayer = null, youLayer = null, loadFailed = false;
+const markers = new Map();
+
+// ---------- data ----------
+// The file is edited by hand, so one bad entry must cost that entry its pin,
+// not take the whole page down.
+function readPlace(raw, i) {
+  if (!raw || typeof raw !== "object" || !raw.name) {
+    console.warn(`map-locations.json: entry ${i + 1} has no name, skipped`);
+    return null;
+  }
+  if (!Object.hasOwn(TYPES, raw.type)) {
+    console.warn(`map-locations.json: "${raw.name}" has unknown type "${raw.type}", skipped`);
+    return null;
+  }
+  const { lat, lng } = raw;
+  const blank = lat == null && lng == null;
+  const pinned = typeof lat === "number" && typeof lng === "number"
+    && lat > AREA.south && lat < AREA.north && lng > AREA.west && lng < AREA.east;
+  if (!blank && !pinned) console.warn(`map-locations.json: "${raw.name}" coordinates (${lat}, ${lng}) are not numbers near Merced, pin not shown`);
+  // key, not id: a duplicated id from copy-pasting an entry must not merge two pins.
+  return { key: String(i), name: raw.name, type: raw.type, lat, lng, pinned,
+    where: raw.location_text || "Location to be confirmed",
+    hours: raw.hours_text || "Hours to be confirmed",
+    confirmed: raw.status === "confirmed" && pinned };
+}
+
+async function load() {
+  loadFailed = false;
+  try {
+    const res = await fetch(DATA_URL, { cache: "no-cache" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if (!Array.isArray(data)) throw new Error("expected a list of places");
+    places = data.map(readPlace).filter(Boolean);
+  } catch (err) {
+    console.error("Could not load " + DATA_URL, err);
+    places = [];
+    loadFailed = true;
+  }
+  render();
+}
+
+// ---------- rendering ----------
+const shown = () => places.filter((p) => filter === "all" || p.type === filter);
+
+function details(p, tag) {
+  return `<div class="top"><${tag}>${esc(p.name)}</${tag}><span class="pill">${TYPES[p.type].label}</span></div>
+    <div class="line">${esc(p.where)}</div>
+    <div class="line">${esc(p.hours)}</div>
+    ${p.confirmed ? "" : `<span class="note">Location to be confirmed</span>`}`;
+}
+
+// Same platform split as index.html: Apple Maps on Apple devices, Google elsewhere.
+// Without a pin, only a street address (starts with a number) is worth searching.
+function mapsUrl(p) {
+  const q = p.pinned ? `${p.lat},${p.lng}` : /^\d+\s/.test(p.where) ? p.where : null;
+  if (!q) return null;
+  return (/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)
+    ? "https://maps.apple.com/?q=" : "https://www.google.com/maps/search/?api=1&query=") + encodeURIComponent(q);
+}
+
+function render() {
+  const list = shown(), pins = list.filter((p) => p.pinned).length;
+  const n = (k, word) => `${k} ${word}${k === 1 ? "" : "s"}`;
+  $("count").textContent = loadFailed ? "Places unavailable" : `${n(list.length, "place")} · ${pins ? n(pins, "pin") + " on the map" : "no pins yet"}`;
+  document.querySelectorAll("[data-filter]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.filter === filter));
+
+  $("cards").innerHTML = loadFailed
+    ? `<div class="banner warn" role="alert">We couldn't load the list of places. <button type="button" data-retry>Try again</button></div>`
+    : (list.length && !pins ? `<div class="banner">We're still confirming exact locations, so there are no pins here yet. They'll show up on the map as each one is confirmed.</div>` : "")
+    + (list.map((p) => {
+        const url = mapsUrl(p);
+        return `<article class="card t-${p.type}${p.confirmed ? "" : " tbc"}">${details(p, "h2")}
+          <div class="acts">${p.pinned && map ? `<button type="button" data-show="${p.key}" aria-label="Show ${esc(p.name)} on the map">Show on map</button>` : ""}${
+            url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${p.pinned ? "Directions" : "Look up address"}</a>` : ""}</div></article>`;
+      }).join("") || `<div class="empty">Nothing to show here yet.</div>`);
+
+  if (!map) return;
+  $("mapnote").innerHTML = !loadFailed && list.length && !pins ? "<span>No pins yet: locations are being confirmed</span>" : "";
+  pinLayer.clearLayers();
+  markers.clear();
+  for (const p of list) {
+    if (!p.pinned) continue;
+    const m = L.marker([p.lat, p.lng], {
+      title: p.name,
+      icon: L.divIcon({
+        className: `pin t-${p.type}${p.confirmed ? "" : " tbc"}`,
+        html: `<i></i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TYPES[p.type].icon}</svg>`,
+        iconSize: [34, 34], iconAnchor: [17, 41], popupAnchor: [0, -38],
+      }),
+    }).bindPopup(`<div class="t-${p.type}">${details(p, "h3")}</div>`, { maxWidth: 270, autoPanPaddingTopLeft: [12, 66], autoPanPaddingBottomRight: [12, 12] });
+    m.addTo(pinLayer);
+    m.getElement()?.setAttribute("aria-label", `${p.name}, ${TYPES[p.type].label}${p.confirmed ? "" : ", location to be confirmed"}`);
+    markers.set(p.key, m);
+  }
+}
+
+// ---------- map ----------
+function setView(view) {
+  document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === view));
+  if (!map) return;
+  map.closePopup();
+  if (view === "campus") return map.setView(CAMPUS, CAMPUS_ZOOM, { animate: !calm });
+  const box = L.latLngBounds(
+    [CAMPUS[0] - TOWN_REACH.south, CAMPUS[1] - TOWN_REACH.west],
+    [CAMPUS[0] + TOWN_REACH.north, CAMPUS[1] + TOWN_REACH.east]);
+  places.filter((p) => p.pinned).forEach((p) => box.extend([p.lat, p.lng]));
+  // Top padding keeps campus clear of the buttons over the map.
+  map.fitBounds(box, { animate: !calm, paddingTopLeft: [0, 60] });
+}
+
+function startMap() {
+  if (!window.L) {
+    console.error("Leaflet did not load; showing the list only");
+    $("mapnote").innerHTML = "<span>The map couldn't load. The list still works.</span>";
+    document.querySelectorAll(".ctl, .legend").forEach((el) => { el.style.display = "none"; });
+    return;
+  }
+  map = L.map("map", { zoomControl: false }).setView(CAMPUS, CAMPUS_ZOOM);
+  L.control.zoom({ position: "bottomright" }).addTo(map);
+  let tileErrors = 0;
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+  }).on("tileerror", (e) => {
+    console.warn("Map tile failed to load", e.tile.src);
+    if (++tileErrors === 4) toast("Parts of the map aren't loading. Check your connection.", true);
+  }).addTo(map);
+  pinLayer = L.layerGroup().addTo(map);
+  youLayer = L.layerGroup().addTo(map);
+  new ResizeObserver(() => map.invalidateSize({ animate: false })).observe($("map"));
+}
+
+function showPlace(key) {
+  const m = markers.get(key);
+  if (!m) return;
+  // Closing the list resizes the map, so let that settle before centring on it.
+  const wait = stacked() && $("panel").classList.contains("open") && !calm ? 280 : 0;
+  if (stacked()) openPanel(false);
+  setTimeout(() => {
+    map.invalidateSize({ animate: false });
+    map.setView(m.getLatLng(), Math.max(map.getZoom(), 17), { animate: false });
+    m.openPopup();
+  }, wait);
+}
+
+// ---------- find me ----------
+function geoMessage(err) {
+  if (err.code === 1) return "Location is blocked. Allow location for this site in your browser settings, then tap Find me again.";
+  if (err.code === 3) return "Finding you took too long. Try again, ideally outdoors.";
+  return "We couldn't get your location right now. Check that location is turned on, then try again.";
+}
+function findMe() {
+  if (!("geolocation" in navigator)) {
+    console.warn("Geolocation is not supported by this browser");
+    return toast("This browser can't share your location.", true);
+  }
+  const btn = $("findme"), label = btn.querySelector("span");
+  const done = () => { btn.disabled = false; label.textContent = "Find me"; };
+  btn.disabled = true; label.textContent = "Finding…";
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    done();
+    const here = L.latLng(coords.latitude, coords.longitude);
+    youLayer.clearLayers();
+    L.circle(here, { radius: coords.accuracy, color: "#0b8a5f", weight: 1, fillOpacity: .12, interactive: false }).addTo(youLayer);
+    L.circleMarker(here, { radius: 8, color: "#fff", weight: 3, fillColor: "#0b8a5f", fillOpacity: 1 }).bindTooltip("You are here").addTo(youLayer);
+    $("legend-you").hidden = false;
+    const miles = here.distanceTo(CAMPUS) / 1609.34;
+    if (miles > 1) {
+      map.fitBounds(L.latLngBounds([here, CAMPUS]).pad(.2), { animate: !calm });
+      toast(`You're about ${miles < 10 ? miles.toFixed(1) : Math.round(miles)} miles from campus.`);
+    } else map.setView(here, 17, { animate: !calm });
+  }, (err) => {
+    done();
+    console.warn("Geolocation failed", err.code, err.message);
+    toast(geoMessage(err), true);
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+}
+
+let toastTimer;
+function toast(msg, isError) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "toast show" + (isError ? " error" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), isError ? 7000 : 4000);
+}
+
+// ---------- bottom sheet: tap or drag the handle ----------
+function openPanel(open) {
+  $("panel").classList.toggle("open", open);
+  $("grab").setAttribute("aria-expanded", open);
+}
+let drag = null;
+$("grab").addEventListener("pointerdown", (e) => {
+  drag = { y: e.clientY, h: $("panel").offsetHeight, moved: false };
+  $("grab").setPointerCapture(e.pointerId);
+});
+$("grab").addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const dy = drag.y - e.clientY;
+  if (Math.abs(dy) > 6) drag.moved = true;
+  if (!drag.moved) return;
+  $("panel").classList.add("dragging");
+  const max = document.querySelector(".stage").clientHeight * .8;
+  $("panel").style.height = Math.min(max, Math.max(136, drag.h + dy)) + "px";
+});
+let justDragged = false;
+function endDrag(e) {
+  if (!drag) return;
+  if (drag.moved) {
+    justDragged = e.type === "pointerup";
+    setTimeout(() => { justDragged = false; }, 50);
+    openPanel($("panel").offsetHeight > drag.h);
+  }
+  $("panel").classList.remove("dragging");
+  $("panel").style.height = "";
+  drag = null;
+}
+$("grab").addEventListener("pointerup", endDrag);
+$("grab").addEventListener("pointercancel", endDrag);
+$("grab").addEventListener("click", () => { if (!justDragged) openPanel(!$("panel").classList.contains("open")); });
+
+$("filters").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-filter]");
+  if (b) { filter = b.dataset.filter; render(); }
+});
+$("cards").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-show]");
+  if (b) showPlace(b.dataset.show);
+  if (e.target.closest("[data-retry]")) load();
+});
+document.querySelector(".views").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-view]");
+  if (b) setView(b.dataset.view);
+});
+$("findme").addEventListener("click", findMe);
+
+// Leaflet is deferred, so it is ready (or has failed) by DOMContentLoaded.
+document.addEventListener("DOMContentLoaded", () => { startMap(); load(); });
+</script>
+</body>
+</html>
