@@ -25,28 +25,49 @@ Once the `claude/add-claude-md` PR is merged, run `git checkout main && git pull
 
 ## 3. Start a session
 
-From the repo folder, run `claude`. It reads `CLAUDE.md` automatically. Confirm it loaded by asking: "What are the hard rules for this repo?" The answer should list the seven rules.
+From the repo folder, run `claude`. It reads `CLAUDE.md`, which loads the shared rules in `AGENTS.md`. Confirm it loaded by asking: "What are the hard rules for this repo?" The answer should list the seven rules.
 
 ## 4. Connect Supabase (read-only)
 
 The repo's `.mcp.json` already names the `supabase` and `stripe` servers. Log in when Claude Code prompts you. Use read-only queries unless you approve a write, the same rule the chat sessions follow.
 
-## 5. Work on a task
+## 5. Run Claude and Codex together
 
-1. `git checkout main && git pull`
-2. `git checkout -b claude/<task>`
-3. Claim the file you're editing: create `claims/<resource>.lock` with your name, branch, and UTC time. Delete it when you finish.
-4. Make the change. Verify it on https://bobcat-bites.com, not github.io. Record the command or page load you used.
-5. Commit with a clear message, push the branch, and open a PR. Don't push to `main`.
-6. Write `handoffs/<YYYY-MM-DD>-<agent>-<task>.md` before you close the session.
+Each agent has its own folder next to the hub. Open two terminals:
 
-## 6. Things that still need you
+```
+cd ../Bobcat-Bites-claude
+claude --add-dir ../Bobcat-Bites-ws
+```
 
-- Anything that changes live state (secrets, Stripe, database writes, deploys) needs your yes in the session.
-- Twilio upgrade, `NOTIFY_SECRET` rotation, and the VAPID key move are on the open list in `CLAUDE.md`.
+```
+cd ../Bobcat-Bites-codex
+codex --add-dir ../Bobcat-Bites-ws
+```
+
+`--add-dir` lets each one update the shared task board and claims in the hub. Codex may ask before each commit, because it protects git data by default. That is expected.
+
+Install Codex with `npm install -g @openai/codex`.
+
+To create the folders on a new computer, run this from the hub folder:
+
+```
+git worktree add --detach ../Bobcat-Bites-claude origin/main
+git worktree add --detach ../Bobcat-Bites-codex origin/main
+```
+
+## 6. Work on a task
+
+1. Write the task in `TASKS.md` in the hub and assign it to one agent.
+2. Tell that agent: "Read AGENTS.md and the task board, then do your next task."
+3. It claims the files, makes a branch, does the work, opens a PR and writes a handoff.
+4. Ask the other agent to review the PR.
+5. You merge.
+
+Anything that changes live state (secrets, Stripe, database writes, deploys) needs your yes in the session.
 
 ## Troubleshooting
 
 - **`claude: command not found`:** reopen the terminal, or check that npm's global bin folder is on your PATH.
 - **Claude doesn't mention the rules:** confirm you started `claude` from the repo root, not a subfolder.
-- **Push rejected:** you're probably on `main`. Create a `claude/<task>` branch first.
+- **Push rejected:** you're probably on `main`. Create a task branch first.

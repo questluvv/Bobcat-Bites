@@ -19,3 +19,8 @@ exclude:
   - BOBCAT_1.pdf
   - skills-lock.json
   - menu-redesign-spec.md
+  - AGENTS.md
+  - CLAUDE.md
+  - claims
+  - handoffs
+  - docs
