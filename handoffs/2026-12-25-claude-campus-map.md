@@ -19,7 +19,7 @@ Three places have pins, taken from OpenStreetMap and confirmed by Quest on 2026-
 - Every place shows "10 AM–3 PM (hours may vary)", a stand-in from Quest. For Daily Dough this conflicts with the menu, which says slices are served 11:30 AM–8:00 PM.
 
 ## Verified (local http server, headless Chrome, 2026-12-25)
-46 of 46 scripted checks passed, and screenshots were reviewed. 390px phone and 1280px desktop: tiles, attribution, zero-pin state, filters, popups, cards. Phone only: sheet tap and drag, Find me granted, far from campus, denied and unavailable, broken JSON with retry, Leaflet blocked, the index.html button and the back link. Also layout at 320px and in landscape.
+50 of 50 scripted checks passed, and screenshots were reviewed. 390px phone and 1280px desktop: tiles, attribution, zero-pin state, filters, popups, cards. Phone only: sheet tap and drag, Find me granted, far from campus, denied and unavailable, broken JSON with retry, Leaflet blocked, the index.html button and the back link. Also layout at 320px and in landscape.
 - Pins and popups were tested with temporary fixture data that is not committed.
 - With the service worker active, no tiles were cached and an edited JSON file showed on the next load.
 - "Unavailable" location used a stubbed browser error.
