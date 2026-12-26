@@ -21,6 +21,39 @@
   .card { background:var(--card); border-radius:16px; padding:16px; margin-bottom:12px; box-shadow:0 1px 2px rgba(23,58,110,.06), 0 4px 14px rgba(23,58,110,.05); border:1px solid #eaf1fa; }
   .truck { display:flex; justify-content:space-between; align-items:center; cursor:pointer; transition:transform .1s; }
   .truck:active { transform:scale(.99); }
+  body:has(.discovery) { background:white; }
+  body:has(.discovery) header { border-top:4px solid #153757; }
+  body:has(.discovery) header :is(h1,span,.bobcat) { color:#153757; }
+  body:has(.discovery) .tail { animation:none; }
+  main:has(.discovery) { padding:0; max-width:none; }
+  .discovery { color:#153757; min-height:68vh; overflow-wrap:anywhere; touch-action:pan-y pinch-zoom; }
+  .zones { display:grid; grid-template-columns:repeat(3,1fr); background:#153757; }
+  .zones button { border:0; background:none; color:white; font-family:inherit; font-size:15px; font-weight:600; min-height:52px; }
+  .zones [aria-selected=true] { background:#224d73; box-shadow:inset 0 -4px #efbd44; }
+  .discovery :is(button,summary,a) { cursor:pointer; min-height:44px; }
+  .discovery :focus-visible { outline:3px solid #b34d00; outline-offset:-3px; }
+  .zones button:focus-visible { outline-color:white; }
+  .discovery section { max-width:760px; margin:auto; padding:30px 20px; }
+  .discovery h2 { font:normal 30px/1.15 Georgia,serif; margin:8px 0 20px; }
+  .discovery time { font-size:12px; text-transform:uppercase; letter-spacing:.12em; font-weight:700; color:#506477; }
+  .directory { border-top:2px solid #153757; }
+  .discovery .truck,.directory summary,.vacancy { padding:16px 0; gap:12px; border:0; border-bottom:1px solid #ccd5dc; border-radius:0; box-shadow:none; opacity:1; margin:0; }
+  .directory summary,.vacancy { display:flex; align-items:center; justify-content:space-between; }
+  .directory summary::-webkit-details-marker { display:none; }
+  .directory summary::after { content:"+"; font-size:24px; }
+  .directory details[open] summary::after { content:"−"; }
+  .directory small { display:block; margin-top:6px; }
+  .directory small,.vacancy,.discovery .muted { color:#516575; line-height:1.5; }
+  .vacancy { font-size:14px; }
+  .truck h3 button { background:none; border:none; color:inherit; font-family:inherit; font-size:19px; font-weight:700; text-align:left; padding:0; }
+  .discovery .maploc,.directory a { display:inline-flex; align-items:center; color:#135580; text-decoration:underline; }
+  .discovery .truck .pill { background:none; padding:0; color:#536070; }
+  .discovery .truck .open { color:#116346; }
+  #area-map { height:320px; isolation:isolate; touch-action:pan-y pinch-zoom; }
+  #area-map a { min-height:0; display:inline; }
+  #area-map .place-pin { background:#153757; color:white; border:2px solid white; border-radius:50%; text-align:center; font:bold 13px/22px system-ui; }
+  .directory ol,.directory ul { padding-left:24px; line-height:1.7; font-size:14px; }
+  .directory p { font-size:14px; line-height:1.5; }
   .pill { font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; white-space:nowrap; }
   .pill.open { background:var(--blue-light); color:var(--blue-dark); } .pill.closed { background:var(--red-light); color:var(--red); }
   .pill.soon { background:#eef2f7; color:#4a5768; }
@@ -1135,7 +1168,161 @@ function menuItemRow(m, orderable, truckName) {
   </div>`;
 }
 
+const zones = ["town","campus","map"];
+let zone = "town", diningOpen = false, swipeStart;
+
+function selectZone(id) {
+  const direction = Math.sign(zones.indexOf(id)-zones.indexOf(zone));
+  zone = id;
+  for (const key of zones) {
+    const active = key === id;
+    $("tab-"+key).setAttribute("aria-selected", String(active));
+    $("tab-"+key).tabIndex = active ? 0 : -1;
+    $("panel-"+key).hidden = !active;
+  }
+  $("tab-"+id).focus({preventScroll:true});
+  if (direction && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    $("panel-"+id).animate([{transform:"translateX("+direction*14+"px)"},{transform:"none"}],160);
+  }
+  if (id === "map") showArea();
+}
+
+function zoneKey(event) {
+  const i = zones.indexOf(zone);
+  const next = {Home:zones[0], End:zones[2], ArrowLeft:zones[(i+2)%3], ArrowRight:zones[(i+1)%3]}[event.key];
+  if (next) { event.preventDefault(); selectZone(next); }
+}
+
+function finishSwipe(event) {
+  const start = swipeStart;
+  swipeStart = null;
+  if (!start || event.touches.length) return;
+  const end = event.changedTouches[0];
+  const dx = end.clientX - start.clientX;
+  if (Math.abs(dx) < 55 || Math.abs(dx) < 1.6*Math.abs(end.clientY-start.clientY)) return;
+  const next = zones[zones.indexOf(zone) + (dx < 0 ? 1 : -1)];
+  if (next) selectZone(next);
+}
+
+let placesRequest, leafletRequest, previewMap;
+function loadPlaces() {
+  return placesRequest ??= fetch("data/map-locations.json").then(async response => {
+    if (!response.ok) throw new Error("Locations HTTP " + response.status);
+    const places = await response.json();
+    if (!Array.isArray(places) || !places.length) throw new Error("Missing locations");
+    return places;
+  }).catch(error => {
+    console.error("Locations unavailable",error);
+    placesRequest = null;
+    throw error;
+  });
+}
+
+const samples = {
+  "bobcat-truck-1":["Chicken tacos","Bean and rice burrito","Street corn"],
+  "bobcat-truck-2":["Turkey melt","Grilled vegetable wrap","Fruit cup"]
+};
+const openSamples = new Set();
+function toggleSample(row) { if (row.open) openSamples.add(row.id); else openSamples.delete(row.id); }
+async function campusRows() {
+  const rows = $("campus-rows");
+  try {
+    const places = await loadPlaces();
+    if (!rows.isConnected) return;
+    rows.innerHTML = Object.entries(samples).map(([id,items]) => {
+      const place = places.find(p => p.id === id);
+      if (!place) throw new Error("Missing campus truck");
+      return '<details '+(openSamples.has(id)?"open":"")+' ontoggle="if(this.isConnected) toggleSample(this)" id="'+id+'">'+
+        '<summary><div><strong>'+esc(place.name)+'</strong><small>'+esc(place.location_text)+'</small><small>'+esc(place.hours_text)+'</small></div></summary>'+
+        '<p><strong>Sample menu</strong></p><ul>'+items.map(item=>'<li>'+esc(item)+'</li>').join("")+'</ul></details>';
+    }).join("");
+  } catch (error) {
+    console.error("Campus trucks unavailable",error);
+    rows.innerHTML = '<p role="alert">Campus truck details unavailable. <button class="link" onclick="campusRows()">Try again</button></p>';
+  }
+}
+
+function loadLeaflet() {
+  return leafletRequest ??= Promise.all(["css","js"].map(ext => new Promise((resolve,reject) => {
+    const css = ext === "css";
+    const asset = document.createElement(css?"link":"script");
+    if (css) asset.rel = "stylesheet";
+    asset.integrity = css ? "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" : "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=";
+    asset.crossOrigin = "anonymous";
+    asset.onload = resolve;
+    asset.onerror = () => reject(new Error("Leaflet "+ext+" unavailable"));
+    asset[css?"href":"src"] = "https://unpkg.com/leaflet@1.9.4/dist/leaflet."+ext;
+    document.head.append(asset);
+  })));
+}
+
+async function showArea() {
+  const el = $("area-map");
+  if (previewMap) return previewMap.invalidateSize();
+  try {
+    const [places] = await Promise.all([loadPlaces(),loadLeaflet()]);
+    if (!el.isConnected || zone !== "map" || previewMap) return;
+    el.textContent = "";
+    const map = previewMap = L.map(el,{dragging:false,touchZoom:false,scrollWheelZoom:false,
+      doubleClickZoom:false,boxZoom:false,keyboard:false,zoomControl:false,zoomAnimation:false});
+    map.fitBounds(places.map(p=>[p.lat,p.lng]),{padding:[52,52],maxZoom:16});
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    }).once("tileerror",()=>{ $("map-status").textContent="Some map tiles are unavailable."; }).addTo(map);
+    // Fan out adjacent pins and connect each to its actual location.
+    const used = [];
+    places.forEach((p,i)=>{
+      const point = map.latLngToContainerPoint([p.lat,p.lng]);
+      let target = point;
+      for (let n=0;used.some(other=>other.distanceTo(target)<30) && n<8;n++) {
+        target = point.add([34*Math.cos(n*Math.PI/4),34*Math.sin(n*Math.PI/4)]);
+      }
+      used.push(target);
+      const pos = map.containerPointToLatLng(target);
+      L.polyline([[p.lat,p.lng],pos],{color:"#153757",weight:2}).addTo(map);
+      L.marker(pos,{title:p.name,icon:L.divIcon({className:"place-pin",html:String(i+1),iconSize:[26,26]})})
+        .bindTooltip(esc(p.name)).addTo(map);
+    });
+    $("map-key").innerHTML = places.map(p=>"<li>"+esc(p.name)+"</li>").join("");
+  } catch (error) {
+    console.error("Map unavailable",error);
+    el.textContent = "Map unavailable. Use the full map below.";
+  }
+}
+
+function atDiningCenter(t) {
+  return !/^daily dough pizza$/i.test(t.name.trim()) &&
+    /\b(?:dc|ywdc|dining cent(?:er|re)|scholars(?:’|')? lane)\b/i.test(t.default_location || "");
+}
+
+function discovery(cards) {
+  const town = state.trucks.filter(t => !atDiningCenter(t));
+  const visiting = state.trucks.filter(t => atDiningCenter(t) && t.is_open);
+  const date = new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",timeZone:"America/Los_Angeles"});
+  const loading = '<p class="empty" role="status">Loading trucks…</p>';
+  const panels = [
+    !state.trucksLoaded ? loading : town.length ? cards(town) : '<p class="empty">No town trucks listed.</p>',
+    `<details ${diningOpen?"open":""} ontoggle="if(this.isConnected) diningOpen=this.open">
+      <summary id="dining"><div><strong>Dining Center</strong><small>Scholars Lane · Visiting food trucks</small></div></summary>
+      <p>Menus appear here on days the trucks are selling.</p>
+      ${!state.trucksLoaded ? loading : cards(visiting) + Array.from({length:Math.max(0,3-visiting.length)},(_,i) =>
+        `<div class="vacancy"><span>Truck ${visiting.length+i+1}</span><span>No menu yet</span></div>`).join("")}
+      <a href="https://dining.ucmerced.edu/node/871">UC Merced food truck information ↗</a>
+    </details><div id="campus-rows"></div>`,
+    `<div id="area-map" aria-label="Truck locations">Loading map...</div><div id="map-status" role="status"></div><ol id="map-key"></ol><a href="map.html">Open full food map ↗</a>`
+  ];
+  return `<div class="discovery" ontouchstart="swipeStart=event.touches.length===1?event.touches[0]:null" ontouchcancel="swipeStart=null" ontouchend="finishSwipe(event)">
+    <div class="zones" role="tablist" aria-label="Truck location" onkeydown="zoneKey(event)">
+      ${zones.map((key,i) => `<button role="tab" id="tab-${key}" aria-controls="panel-${key}" aria-selected="${zone===key}" tabindex="${zone===key?0:-1}" onclick="selectZone('${key}')">${["In Town","On Campus","Map"][i]}</button>`).join("")}
+    </div>
+    ${zones.map((key,i) => `<section role="tabpanel" id="panel-${key}" aria-labelledby="tab-${key}" ${zone===key?"":"hidden"}>
+      <time>${date}</time><h2>${["Merced food trucks","Campus food trucks","Truck locations"][i]}</h2>
+      <div class="directory">${panels[i]}</div></section>`).join("")}
+  </div>`;
+}
+
 function render() {
+  if (previewMap) { previewMap.remove(); previewMap = null; }
   const v = $("view");
   if (state.screen === "trucks") {
     // Only claim ordering is closed when we have actually been told so. While
@@ -1146,16 +1333,18 @@ function render() {
       : payState() === "unreachable" ? `<div class="banner warn">Couldn't reach the payment service — you can browse, but ordering won't work until it's back.
           <button type="button" class="link" style="padding:0" onclick="retryPay()">Try again</button></div>`
       : "";
-    v.innerHTML = launchBanner +
-      `<h2 style="display:flex;align-items:center;justify-content:space-between">Food trucks on campus <a class="pillbtn" style="display:flex;align-items:center;text-decoration:none" href="map.html">Food map</a></h2>` +
-      (!state.trucksLoaded ? `<div class="empty">Loading trucks…</div>` :
-      state.trucks.length ? state.trucks.map((t) => `
+
+    const focus = v.contains(document.activeElement) ? document.activeElement.id : "";
+    v.innerHTML = launchBanner + discovery(trucks => trucks.map((t) => `
         <div class="card truck ${canOrder(t) ? "" : "unorderable"}" onclick="openTruck('${t.id}')">
-          <div><h3>${esc(t.name)}</h3><div class="muted">${esc(t.description || "")}</div>${locationLink(t.default_location)}${breakLeftMs(t) ? `<div class="muted">⏸️ Back in ~${Math.max(1, Math.ceil(breakLeftMs(t) / 60000))} min</div>` : ""}${
+          <div><h3><button id="vendor-${t.id}">${esc(t.name)}</button></h3><div class="muted">${esc(t.description || "")}</div>${locationLink(t.default_location)}${breakLeftMs(t) ? `<div class="muted">⏸️ Back in ~${Math.max(1, Math.ceil(breakLeftMs(t) / 60000))} min</div>` : ""}${
             isOrderable(t) && !takesCards(t) ? `<div class="muted">Setting up card payments — menu only for now</div>` : ""}</div>
           <span class="pill ${canOrder(t) ? "open" : t.is_open ? "soon" : "closed"}">${
             canOrder(t) ? "Open" : !takesCards(t) && t.is_open ? "Menu only" : t.is_open ? "Back soon" : "Closed"}</span>
-        </div>`).join("") : `<div class="empty">No trucks yet — check back soon.</div>`);
+        </div>`).join(""));
+    campusRows();
+    if (zone === "map") showArea();
+    if (focus) $(focus)?.focus({preventScroll:true});
   }
   if (state.screen === "menu") {
     const t = state.truck; const orderable = canOrder(t);
