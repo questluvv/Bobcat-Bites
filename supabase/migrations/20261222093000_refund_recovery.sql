@@ -1,6 +1,25 @@
 begin;
 alter table public.orders add column refund_status text not null default 'none'
   check (refund_status in ('none','pending','succeeded','failed','needs_review'));
+-- The student's money and the truck's share move separately. This says whether the
+-- truck's transfer and our fee were also returned, so a loss is not hidden by a
+-- successful refund.
+alter table public.orders add column refund_reversal_status text not null default 'unchecked'
+  check (refund_reversal_status in ('unchecked','complete','needs_review'));
+
+-- Refund events that match no order, or several. Identifiers and cents only.
+create table public.payment_exceptions (
+  event_id text primary key,
+  refund_id text not null,
+  payment_intent_id text,
+  amount_cents integer not null,
+  reason text not null,
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+alter table public.payment_exceptions enable row level security;
+revoke all on public.payment_exceptions from public, anon, authenticated;
+grant all on public.payment_exceptions to service_role;
 -- Do not invent a successful refund for historical cancellations.
 update public.orders set refund_status = 'needs_review'
 where status = 'cancelled' and payment_intent_id is not null;
@@ -32,35 +51,108 @@ create or replace function public.record_order_refund(
   p_currency text, p_status text, p_event_id text default null
 ) returns text language plpgsql security definer set search_path = '' as $$
 -- Returns the new refund status when this call changed it, otherwise null.
-declare o public.orders; next_status text; changed text;
+-- p_status is Stripe's status for the one full refund, or 'needs_review' when the
+-- refunds on the payment do not add up to that.
+declare o public.orders; next_status text;
 begin
   select * into o from public.orders where id = p_order_id for update;
   if not found then raise exception 'Order unavailable'; end if;
-  if p_event_id is not null and exists(select 1 from public.payment_webhook_events where event_id = p_event_id) then return null; end if;
-  if o.status <> 'cancelled' or o.payment_intent_id is distinct from p_payment_intent
-     or o.total_cents is distinct from p_amount or p_currency is distinct from 'usd'
-     or nullif(p_refund_id,'') is null
-     or (o.refund_id is not null and o.refund_id <> p_refund_id) then
+  if p_event_id is not null then
+    insert into public.payment_webhook_events(event_id,order_id,event_type) values(p_event_id,o.id,'refund.updated')
+      on conflict (event_id) do nothing;
+    if not found then return null; end if;
+  end if;
+  if o.payment_intent_id is null or o.payment_intent_id is distinct from p_payment_intent then
     raise exception 'Refund needs reconciliation';
   end if;
   next_status := case p_status when 'succeeded' then 'succeeded' when 'failed' then 'failed'
-    when 'canceled' then 'failed' when 'pending' then 'pending' when 'requires_action' then 'needs_review' else null end;
+    when 'canceled' then 'failed' when 'pending' then 'pending'
+    when 'requires_action' then 'needs_review' when 'needs_review' then 'needs_review' else null end;
   if next_status is null then raise exception 'Unknown refund status'; end if;
-  -- Canonical Stripe retrieval precedes this RPC for webhook deliveries.
-  -- A stale request response must not rewind a terminal refund.
-  if o.refund_status <> 'succeeded' and not (o.refund_status = 'failed' and next_status = 'pending') then
-    update public.orders set refund_id = p_refund_id, refund_status = next_status, updated_at = now() where id = o.id;
-    if o.refund_status is distinct from next_status then
-      changed := next_status;
-      insert into public.order_status_events(order_id,status,note) values(o.id,'cancelled','refund ' || next_status);
+
+  if o.status <> 'cancelled' then
+    -- Refunded in Stripe while the truck still has the order. A person decides.
+    next_status := 'needs_review';
+  elsif p_status <> 'needs_review' then
+    if o.total_cents is distinct from p_amount or p_currency is distinct from 'usd' or nullif(p_refund_id,'') is null then
+      raise exception 'Refund needs reconciliation';
     end if;
+    if o.refund_id is null or o.refund_id = p_refund_id then
+      -- A failure is final for a refund. A success can still fail later, because the
+      -- bank may send the money back. Anything else arriving now is an older read.
+      if o.refund_id is not null and (o.refund_status = 'failed' or (o.refund_status = 'succeeded' and next_status <> 'failed')) then
+        return null;
+      end if;
+    elsif o.refund_status <> 'failed' then
+      -- Only a failed refund may be replaced by another one.
+      next_status := 'needs_review'; p_refund_id := o.refund_id;
+    end if;
+  else
+    p_refund_id := o.refund_id;
   end if;
-  if p_event_id is not null then
-    insert into public.payment_webhook_events(event_id,order_id,event_type) values(p_event_id,o.id,'refund.updated');
-  end if;
-  return changed;
+
+  update public.orders set refund_status = next_status, updated_at = now(),
+    refund_id = case when o.status = 'cancelled' then p_refund_id else o.refund_id end
+  where id = o.id and (refund_status, refund_id) is distinct from
+    (next_status, case when o.status = 'cancelled' then p_refund_id else o.refund_id end);
+  if o.refund_status = next_status then return null; end if;
+  insert into public.order_status_events(order_id,status,note) values(o.id,o.status,'refund ' || next_status);
+  return next_status;
 end;
 $$;
 revoke all on function public.record_order_refund(uuid,text,text,integer,text,text,text) from public, anon, authenticated;
 grant execute on function public.record_order_refund(uuid,text,text,integer,text,text,text) to service_role;
+
+-- Everything about refunds that a person should look at. No student details.
+-- The 30 days covers Stripe's window for a late bank failure, and keeps cancellations
+-- from before this migration (marked needs_review above) from alerting forever.
+create view public.refund_problems as
+  select id as order_id, 'refund pending too long' as problem, total_cents as amount_cents, updated_at as since
+    from public.orders where status = 'cancelled' and refund_status = 'pending'
+     and updated_at < now() - case when refund_id is null then interval '30 minutes' else interval '3 days' end
+  union all
+  select id, 'refund ' || refund_status, total_cents, updated_at
+    from public.orders where refund_status in ('failed','needs_review') and updated_at > now() - interval '30 days'
+  union all
+  select id, 'truck share or fee not returned', total_cents, updated_at
+    from public.orders where refund_status = 'succeeded' and refund_reversal_status = 'needs_review'
+     and updated_at > now() - interval '30 days'
+  union all
+  select null, 'refund matches ' || reason, amount_cents, created_at
+    from public.payment_exceptions where resolved_at is null;
+revoke all on public.refund_problems from public, anon, authenticated;
+grant select on public.refund_problems to service_role;
+
+-- Run on a schedule. Asks the stripe function to finish refunds that stalled, then tells
+-- the operator what is left. Values in __DOUBLE_UNDERSCORES__ are set by hand when this is
+-- applied, the same ones alert_stuck_payments uses. Never commit the real ones.
+create or replace function public.check_old_refunds()
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  problem_count int; problem_total bigint;
+  secret_headers jsonb := jsonb_build_object('Content-Type','application/json','x-notify-secret','__NOTIFY_SECRET__');
+begin
+  if exists(select 1 from public.orders where status = 'cancelled'
+      and (refund_status = 'pending' or (refund_status = 'succeeded' and refund_reversal_status = 'unchecked'))) then
+    perform net.http_post(url := 'https://gqwihtfjmxqxkzssnsrk.supabase.co/functions/v1/stripe',
+      headers := secret_headers, body := jsonb_build_object('action','recover_refunds'));
+  end if;
+  select count(*), coalesce(sum(amount_cents),0) into problem_count, problem_total from public.refund_problems;
+  if problem_count = 0 then return; end if;
+  perform net.http_post(url := 'https://gqwihtfjmxqxkzssnsrk.supabase.co/functions/v1/notify',
+    headers := secret_headers,
+    body := jsonb_build_object('event','admin_alert','customer_phone','__ADMIN_PHONE__',
+      'admin_device_keys', to_jsonb(array['__ADMIN_DEVICE_KEYS__']),
+      'message', format('%s refund(s) need a look ($%s total). Compare refund_problems with Stripe.',
+        problem_count, to_char(problem_total/100.0,'FM999990.00'))));
+end;
+$$;
+revoke all on function public.check_old_refunds() from public, anon, authenticated;
+grant execute on function public.check_old_refunds() to service_role;
+do $$ begin
+  -- pg_cron exists on Supabase but not in the test database.
+  if exists(select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('check-old-refunds', '*/15 * * * *', 'select public.check_old_refunds()');
+  end if;
+end $$;
 commit;

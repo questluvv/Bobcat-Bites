@@ -204,11 +204,29 @@ Deno.serve(async (req: Request) => {
     if (!subscription?.endpoint) return json({ error: "subscription with endpoint required" }, 400);
 
     if (unsubscribe) {
-      await db.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint).eq("device_key", device_key);
-      return json({ ok: true, removed: true });
+      const { data: gone, error } = await db.from("push_subscriptions").delete()
+        .eq("endpoint", subscription.endpoint).eq("device_key", device_key).select("id");
+      if (error) {
+        console.error("[subscribe] remove failed:", error.message);
+        return json({ error: "Couldn't remove the subscription" }, 500);
+      }
+      // False when it belongs to someone else, such as a truck using this same
+      // browser. The app must then leave the browser's subscription alone.
+      return json({ ok: true, removed: gone.length > 0 });
     }
 
-    await db.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint);
+    // A browser has one endpoint for both apps. Never take it from a truck: that
+    // would silently stop its new-order alerts.
+    const { data: truck, error: truckError } = await db.from("push_subscriptions").select("id")
+      .eq("endpoint", subscription.endpoint).not("vendor_id", "is", null).maybeSingle();
+    if (truckError) {
+      console.error("[subscribe] lookup failed:", truckError.message);
+      return json({ error: "Couldn't save the subscription" }, 500);
+    }
+    if (truck) return json({ ok: true, subscribed: false });
+    const { error: clearError } = await db.from("push_subscriptions").delete()
+      .eq("endpoint", subscription.endpoint).is("vendor_id", null);
+    if (clearError) console.error("[subscribe] clearing the old row failed:", clearError.message);
     const { error } = await db.from("push_subscriptions").insert({
       device_key: device_key ?? null,
       vendor_id: vendor_id ?? null,
@@ -338,7 +356,12 @@ Deno.serve(async (req: Request) => {
       // nonsense — so only an order with a payment behind it gets the message.
       // refunds.html promises the refund is automatic; this is how they hear that
       // it happened, since a card refund takes days to surface on a statement.
-      const { data: o } = await db.from("orders").select("payment_intent_id,refund_status").eq("id", order_id ?? "").maybeSingle();
+      const { data: o, error: lookupError } = await db.from("orders").select("payment_intent_id,refund_status").eq("id", order_id ?? "").maybeSingle();
+      if (lookupError) {
+        // Not the same as "never paid": say it failed instead of skipping quietly.
+        console.error("[notify] cancelled-order lookup failed for", order_id, "-", lookupError.message);
+        return json({ error: "Order lookup failed" }, 500);
+      }
       if (!o?.payment_intent_id) {
         return json({ ok: true, sent: 0, note: "cancelled before payment — nothing to tell the student" });
       }
@@ -348,7 +371,7 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, sent: 0, note: "refund already settled - covered by the refund message" });
       }
       title = "Order cancelled";
-      message = "Your Bobcat Bites order was cancelled. We've started your full refund and will tell you when it goes through.";
+      message = "Your Bobcat Bites order was cancelled. Your refund isn't confirmed yet. We'll tell you when it is.";
       fallbackTemplate = "sms_order_confirmation";
     }
 

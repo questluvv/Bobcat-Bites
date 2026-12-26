@@ -32,7 +32,7 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "$migration"
           done
           psql -v ON_ERROR_STOP=1 -f tests/order-boundaries.sql
-      - name: Checkout retries, second tabs and parallel requests
+      - name: Exercise the payment function against PostgreSQL
         run: |
           npm install --no-save pg@8
           npm run test:db
