@@ -68,3 +68,10 @@ service-account-key*.json
 *.keystore
 *.crt
 *.cer
+
+# Agent rules, coordination files and internal docs.
+AGENTS.md
+CLAUDE.md
+TASKS.md
+claims/
+handoffs/

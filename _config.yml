@@ -22,4 +22,7 @@ exclude:
   - docs
   - tests
   - package.json
-
+  - AGENTS.md
+  - CLAUDE.md
+  - claims
+  - handoffs
