@@ -32,7 +32,7 @@ export const db = {
     return { data: r.data?.[0]?.r ?? null, error: r.error };
   },
   from(table) {
-    let kind = 'select', row = {}, conflict = null, single = false, tail = ''; const where = [], args = [];
+    let kind = 'select', row = {}, conflict = null, single = false, counted = false, limit = ''; const sort = []; const where = [], args = [];
     const p = (v) => `$${args.push(v)}`;
     const run = () => {
       const rows = [row].flat(), cols = Object.keys(rows[0]);
@@ -44,16 +44,18 @@ export const db = {
         const set = cols.map((c) => `${c}=${p(row[c])}`);
         const w = where.map(([c, op, v]) => op === 'null' ? `${c} is null` : op === 'in' ? `${c}::text = any(${p(v)})` : `${c}${op}${p(v)}`);
         text = (kind === 'update' ? `update public.${table} set ${set}` : `select * from public.${table}`)
-          + (w.length ? ' where ' + w.join(' and ') : '') + (kind === 'update' ? ' returning *' : tail);
+          + (w.length ? ' where ' + w.join(' and ') : '') + (kind === 'update' ? ' returning *' : (sort.length ? ' order by ' + sort : '') + limit);
       }
-      return asService(text, args).then((r) => single && r.data ? { ...r, data: r.data[0] ?? null } : r);
+      // As with PostgREST, count covers every matching row, not only the page returned.
+      if (counted) text = text.replace('select *', 'select *, count(*) over ()::int as total');
+      return asService(text, args).then((r) => counted && r.data ? { ...r, count: r.data[0]?.total ?? 0 } : single && r.data ? { ...r, data: r.data[0] ?? null } : r);
     };
     const add = (c, op) => (col, v) => (where.push([col, op, v]), q);
     const q = {
-      select: () => q, insert: (r) => (kind = 'insert', row = r, q), update: (r) => (kind = 'update', row = r, q),
+      select: (_, o) => (counted = o?.count === 'exact', q), insert: (r) => (kind = 'insert', row = r, q), update: (r) => (kind = 'update', row = r, q),
       upsert: (r, o) => (kind = 'upsert', row = r, conflict = o.onConflict, q),
       eq: add(0, '='), neq: add(0, '<>'), lt: add(0, '<'), in: add(0, 'in'), is: add(0, 'null'),
-      order: (c) => (tail = ` order by ${c}`, q), limit: (n) => (tail += ` limit ${n}`, q),
+      order: (c, o) => (sort.push(c + (o?.ascending === false ? ' desc' : '')), q), limit: (n) => (limit = ` limit ${n}`, q),
       maybeSingle: () => (single = true, q), single: () => (single = true, q), then: (a, b) => run().then(a, b),
     };
     return q;
@@ -108,8 +110,11 @@ async function fakeFetch(url, opts = {}) {
     if (verb === 'expire') {
       if (s.status !== 'open') return refused('Only open sessions can be expired');
       s.status = 'expired';
+      return reply(s);
     }
-    return reply(s);
+    const seen = reply(s), after = world.afterGet; // What the function saw, however much later it acts on it.
+    world.afterGet = null; await after?.();
+    return seen;
   }
   const key = opts.headers['Idempotency-Key'], known = key && world.keys.get(key);
   if (known) {
@@ -142,18 +147,24 @@ async function fakeFetch(url, opts = {}) {
   return entry.result instanceof Response ? entry.result.clone() : reply(entry.result);
 }
 
-let handler;
-const source = readFileSync(new URL('../supabase/functions/stripe/index.ts', import.meta.url), 'utf8');
-const env = { STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', NOTIFY_SECRET: '__NOTIFY_SECRET__', SUPABASE_URL: 'https://fixture.test' };
-vm.runInContext(stripTypeScriptTypes(source.replace(/^import .*;\r?\n/m, '')), vm.createContext({
-  createClient: () => db, fetch: fakeFetch, crypto: webcrypto, console: { log() {}, error: (...a) => world.logs.push(a.join(' ')) }, setTimeout,
-  Request, Response, URL, URLSearchParams, TextEncoder, AbortSignal,
-  Deno: { env: { get: (n) => env[n] }, serve: (f) => { handler = f; } },
-}));
+const env = { STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', NOTIFY_SECRET: '__NOTIFY_SECRET__', SUPABASE_URL: 'https://fixture.test', ADMIN_PIN: 'fixture-pin' };
+function load(name) {
+  let handler;
+  const source = readFileSync(new URL(`../supabase/functions/${name}/index.ts`, import.meta.url), 'utf8');
+  vm.runInContext(stripTypeScriptTypes(source.replace(/^import .*;\r?\n/m, '')), vm.createContext({
+    createClient: () => db, fetch: fakeFetch, crypto: webcrypto, console: { log() {}, error: (...a) => world.logs.push(a.join(' ')) }, setTimeout,
+    Request, Response, URL, URLSearchParams, TextEncoder, AbortSignal,
+    Deno: { env: { get: (n) => env[n] }, serve: (f) => { handler = f; } },
+  }));
+  return handler;
+}
+const handler = load('stripe'), api = load('api');
+export const adminList = async () =>
+  (await api(new Request('https://example.test/api', { method: 'POST', body: JSON.stringify({ action: 'admin_list', pin: 'fixture-pin' }) }))).json();
 
 export async function reset() {
   Object.assign(world, { sessions: new Map(), payments: new Map(), keys: new Map(), requests: [], messages: [], logs: [], latency: 40,
-    failNext: false, failRpc: null, rejectWith: null, offline: null, notifyDown: false, morePages: false, errorAfterCreate: false, beforeReply: null, afterList: null, refundStatus: 'succeeded', device: 'fixture-device-' + randomUUID() });
+    failNext: false, failRpc: null, rejectWith: null, offline: null, notifyDown: false, morePages: false, afterGet: null, errorAfterCreate: false, beforeReply: null, afterList: null, refundStatus: 'succeeded', device: 'fixture-device-' + randomUUID() });
   [{ id: world.user }] = await sql('insert into auth.users(id) values(gen_random_uuid()) returning id');
   [{ id: world.vendor }] = await sql(`insert into vendors(name,status,is_open,payout_account_id,owner_user_id) values('Fixture truck','approved',true,'acct_fixture',$1) returning id`, [world.user]);
 }

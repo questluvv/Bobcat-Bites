@@ -42,9 +42,14 @@ unapplied, so both were edited in place.
 
 Known limits, left on purpose: recovery still uses NOTIFY_SECRET rather than its own credential; payment_exceptions
 counts Stripe events, not distinct refunds; the vendor app's own refund list shows the latest 20 from 30 days (the admin
-list has no age limit, but shows at most 200); already open old pages keep old code until reloaded; `last_ok_at` shows
+list has no age limit; it shows 200 and the total); already open old pages keep old code until reloaded; `last_ok_at` shows
 that the check stopped but not why, so read the function logs; a vendor claiming an alert subscription in the moment
 between a student page's check and its unsubscribe could still lose it.
+
+## Final check (Codex on 8c7ac07)
+- Old problems can no longer hide new ones. The view sorts and ages problems before any limit: a stopped check first,
+  then those due an alert, then the rest, newest first. The admin app also shows the total.
+- The vendor app's profile and menu loaders drop answers that arrive after another account signs in or out.
 
 ## Run the tests
 Needs a disposable PostgreSQL on this computer (a new, empty database) and PGHOST, PGPORT, PGUSER, PGPASSWORD,
@@ -60,7 +65,7 @@ PGDATABASE set. PGHOST must be localhost or 127.0.0.1.
 ## Verified
 - Codex's findings 1, 2, 4 and 5 failed in new tests first. For 3, the server retry already worked; the scheduled
   check and lost-answer cases failed first.
-- `npm test`: 28 pass, 0 fail. `npm run test:db` on local PostgreSQL 16.16 with a simulated Stripe: 33 pass, 0 fail.
+- `npm test`: 29 pass, 0 fail. `npm run test:db` on local PostgreSQL 16.16 with a simulated Stripe: 34 pass, 0 fail.
 - Second review: against the old code (with empty versions of the new columns and tables, so tests fail on behavior and
   not on missing names) every new test failed. The browser-permission test failed only because its function was missing.
 - Exact cents: 1750 charge, 123 fee, 1627 to the truck. A full refund returns 1750, 1750 of transfer and 123 of fee.

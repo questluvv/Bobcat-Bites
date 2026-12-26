@@ -181,13 +181,11 @@ async function settleRefund(order: RefundOrder, opts: { create?: boolean; eventI
 }
 
 // Tells the operator about each problem at most once a day, for 30 days. After that it
-// stays on the admin screen only. "check" (the schedule has stopped) is skipped: it is running.
+// stays on the admin screen only. The refund_problems view decides which are due.
 async function alertRefundProblems(to: Record<string, unknown>) {
-  const { data, error } = await admin.from("refund_problems").select("problem_key,amount_cents,since,alerted_at")
-    .neq("problem_key", "check").order("since").limit(500);
+  const { data: due, error } = await admin.from("refund_problems").select("problem_key,amount_cents")
+    .eq("urgency", 1).order("since", { ascending: false }).limit(500);
   if (error) throw error;
-  const day = 86400000, now = Date.now();
-  const due = data.filter((p: any) => now - Date.parse(p.since) < 30 * day && !(now - Date.parse(p.alerted_at) < day));
   if (!due.length) return;
   const cents = due.reduce((sum: number, p: any) => sum + p.amount_cents, 0);
   const res = await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/notify", {
@@ -758,9 +756,9 @@ Deno.serve(async (req) => {
         // This tab's key may not be the one that opened this checkout. Tie it before handing
         // the page over, so after payment this key is recognized as paid too.
         if (checkout_key) {
-          const { error } = await admin.from("checkout_keys").upsert(
-            { student_id: student.id, vendor_id, checkout_key, order_id: order.id }, { onConflict: "student_id,vendor_id,checkout_key" });
+          const { data: tied, error } = await admin.rpc("tie_checkout_key", { p_order_id: order.id, p_checkout_key: checkout_key });
           if (error) throw error;
+          if (!tied) continue; // Paid, closed or replaced since we looked. Look again.
         }
         return json({ url: open.url, order_id: order.id, pickup_code: order.pickup_code });
       }

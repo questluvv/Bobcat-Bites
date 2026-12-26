@@ -72,6 +72,90 @@ test('B1: two tabs with their own keys share one session; after payment both are
   assert.equal(world.sessions.size, 1); assert.deepEqual(payable(), []);
   assert.deepEqual((await orders()).map((o) => [o.status, o.total_cents]), [['placed', 1800]]);
 });
+// Stops claim_checkout inside PostgreSQL between any two of its statements, by adding a
+// pause to a copy of the installed function. The pause is a lock this test holds, and the
+// test moves on only when PostgreSQL reports who is waiting. No timing is involved.
+const GAP = 7001;
+async function claimWithGaps(run) {
+  const [{ def }] = await sql(`select pg_get_functiondef('public.claim_checkout'::regproc) def`);
+  const start = def.indexOf('\nbegin\n') + 7; let gaps = 0;
+  const body = def.slice(start).replace(/;\n(?=(?:\s*--[^\n]*\n|\s*\n)*\s*(?:select|insert|if|return|perform)\b)/g,
+    () => `;\n  if public.test_pause(${++gaps}, p_student_id) then null; end if;\n`);
+  await sql(`create table test_pause_at(gap integer, student_id uuid);
+    create function test_pause(n integer, s uuid) returns boolean language plpgsql as $$ begin
+      if exists(select 1 from public.test_pause_at p where p.gap = n and p.student_id = s) then perform pg_advisory_xact_lock_shared(${GAP}); end if;
+      return true; end $$`);
+  try { await sql(def.slice(0, start) + body); await run(gaps); }
+  finally { await sql(def); await sql('drop function test_pause(integer, uuid); drop table test_pause_at'); }
+}
+const until = async (check) => { for (let i = 0; i < 500; i++) { if (await check()) return; await sleep(5); } throw new Error('the expected state never came'); };
+// K2 taps again. Another connection runs `event` while the tap is stopped at `gap`: either
+// in full right there, or already begun before the tap and committed there.
+async function tapDuring(gap, begun, student, event) {
+  const holder = await pool.connect(), other = await pool.connect();
+  try {
+    await sql('truncate test_pause_at'); await sql('insert into test_pause_at values($1,$2)', [gap, student]);
+    await holder.query('select pg_advisory_lock($1)', [GAP]);
+    const [{ pid }] = (await other.query('select pg_backend_pid() pid')).rows;
+    const paused = async () => (await sql(`select 1 from pg_locks where locktype='advisory' and objid=$1 and not granted`, [GAP])).length > 0;
+    if (begun) { await other.query('begin'); await event(other); }
+    let tapped = false, ran = false, reached = false;
+    const tap = pay({ checkout_key: K2 }).finally(() => { tapped = true; });
+    await until(async () => tapped || (reached = await paused()) || (begun && (await sql('select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))', [pid])).length));
+    const done = (begun ? other.query('commit') : event(other)).finally(() => { ran = true; });
+    await until(async () => ran || (await sql('select cardinality(pg_blocking_pids($1)) n', [pid]))[0].n > 0);
+    await holder.query('select pg_advisory_unlock($1)', [GAP]);
+    await done;
+    return { ...(await tap), reached };
+  } finally { await holder.query('select pg_advisory_unlock_all()'); holder.release(); other.release(); }
+}
+test('payment, expiry or cancellation landing between any two steps of a retry never makes a second charge', async () => {
+  await claimWithGaps(async (gaps) => {
+    const reached = new Set();
+    for (const what of ['paid', 'cancelled', 'expired']) for (const begun of [false, true]) for (let gap = 1; gap <= gaps; gap++) {
+      const at = `${what}, ${begun ? 'begun before' : 'run at'} gap ${gap} of ${gaps}`;
+      world.device = 'fixture-device-' + randomUUID(); world.sessions.clear(); world.payments.clear();
+      const a = await pay({ checkout_key: K }); assert.equal((await pay({ checkout_key: K2 })).url, a.url);
+      const [{ student_id }] = await orders();
+      const s = what === 'expired' ? Object.assign([...world.sessions.values()][0], { status: 'expired' }) : studentPays(a.url);
+      if (what === 'cancelled') assert.equal(await webhook('checkout.session.completed', s), 200);
+      const event = (c) => what === 'cancelled' ? c.query('select claim_order_cancellation($1,null,$2)', [a.order_id, student_id])
+        : c.query('select apply_checkout_event($1,$2,$3,$4,$5,1800,$6,$7)', ['evt_' + randomUUID(),
+          'checkout.session.' + (what === 'paid' ? 'completed' : 'expired'), a.order_id, s.id, s.payment_intent ?? null, 'usd', s.payment_status]);
+      const r = await tapDuring(gap, begun, student_id, event);
+      if (r.reached && !begun && what === 'paid') reached.add(gap);
+      const rows = (await orders()).map((o) => [o.status, o.total_cents]);
+      if (what === 'expired') {
+        assert.equal(r.status, 200, at); assert.deepEqual(payable(), [1800], at);
+        assert.deepEqual(rows, [['cancelled', 1800], ['pending_payment', 1800]], at);
+      } else {
+        assert.deepEqual([r.status, r.code], [409, 'already_paid'], at);
+        assert.deepEqual([world.sessions.size, payable(), [...world.payments.values()].map((p) => p.amount)], [1, [], [1800]], at);
+        assert.deepEqual(rows, [[what === 'paid' ? 'placed' : 'cancelled', 1800]], at);
+        assert.equal((await pay({ checkout_key: K2 })).code, 'already_paid', at);
+      }
+    }
+    assert.ok(reached.has(1) && reached.has(2), 'the tap really was stopped mid-claim');
+  });
+});
+test('a slow request cannot move a key away from the order that was paid with it', async () => {
+  const small = [{ menu_item_id: burger, quantity: 1 }];
+  await pay({ checkout_key: K });
+  // While K2's first tap is between seeing the open page and handing it over: the other tab
+  // changes its cart, then K2 taps again and pays 1800.
+  world.afterGet = async () => {
+    assert.equal((await pay({ checkout_key: K, items: small })).status, 200);
+    const s = studentPays((await pay({ checkout_key: K2 })).url);
+    assert.equal(await webhook('checkout.session.completed', s), 200);
+  };
+  for (let i = 0; i < 2; i++) assert.equal((await pay({ checkout_key: K2 })).code, 'already_paid');
+  assert.deepEqual([...world.payments.values()].map((p) => p.amount), [1800]); assert.deepEqual(payable(), []);
+});
+test('not even the edge function can write checkout keys except through the locked functions', async () => {
+  await pay({ checkout_key: K });
+  const { error } = await db.from('checkout_keys').update({ checkout_key: 'moved' }).eq('checkout_key', K);
+  assert.match(error?.message ?? 'allowed', /permission denied/);
+});
 test('B2: server died before saving the session, then the cart changed: only 1250 is payable', async () => {
   const a = await pay({ checkout_key: K });
   await sql('update orders set checkout_session_id=null where id=$1', [a.order_id]);
@@ -192,6 +276,7 @@ test('browsers cannot call claim_checkout directly', async () => {
     try {
       await c.query(`set role ${role}`);
       await assert.rejects(c.query('select * from checkout_keys'), /permission denied/);
+      await assert.rejects(c.query(`select tie_checkout_key(gen_random_uuid(),'x')`), /permission denied/);
       await assert.rejects(c.query(`select claim_checkout(gen_random_uuid(),gen_random_uuid(),null,'x',1,'1','[]')`), /permission denied/);
     } finally { await c.query('reset role'); c.release(); }
   }

@@ -152,8 +152,13 @@ grant all on public.refund_check_config, public.refund_alerts to service_role;
 
 -- Everything about refunds that a person should look at. No student details.
 -- The admin app shows this, so a problem is visible even if no alert ever arrives.
+-- urgency, for sorting before any limit: 0 the check itself has stopped, 1 an alert is due
+-- (once a day per problem, for 30 days), 2 the rest.
 create view public.refund_problems as
-  select p.*, a.alerted_at from (
+  select p.*, case when problem_key = 'check' then 0
+      when since > now() - interval '30 days' and (a.alerted_at is null or a.alerted_at < now() - interval '1 day') then 1
+      else 2 end as urgency
+  from (
     select id::text || ':pending' as problem_key, id as order_id, 'refund pending too long' as problem,
         total_cents as amount_cents, updated_at as since
       from public.orders where status = 'cancelled' and refund_status = 'pending'
