@@ -36,8 +36,10 @@ begin
   if o.status not in ('placed','confirmed','ready') or (p_student_id is not null and o.status <> 'placed') then
     raise exception 'Order cannot be cancelled';
   end if;
-  if o.payment_intent_id is null then raise exception 'Payment needs reconciliation'; end if;
-  update public.orders set status = 'cancelled', refund_status = 'pending', cancelled_at = now(), updated_at = now()
+  -- In the kitchen with no payment saved: it was probably paid and the save failed.
+  -- Unknown until Stripe says otherwise, so it can never pass quietly as unpaid.
+  update public.orders set status = 'cancelled',
+    refund_status = case when o.payment_intent_id is null then 'needs_review' else 'pending' end, cancelled_at = now(), updated_at = now()
   where id = o.id returning * into o;
   -- Explicit JSON scalar gives PostgREST one object, not a table-shaped array.
   return to_jsonb(o);
@@ -45,6 +47,28 @@ end;
 $$;
 revoke all on function public.claim_order_cancellation(uuid,uuid,uuid) from public, anon, authenticated;
 grant execute on function public.claim_order_cancellation(uuid,uuid,uuid) to service_role;
+
+-- Saves what Stripe says about a cancelled order whose payment was never recorded.
+create or replace function public.resolve_order_payment(
+  p_order_id uuid, p_session_id text, p_payment_intent text, p_amount integer, p_currency text
+) returns text language plpgsql security definer set search_path = '' as $$
+-- p_payment_intent null means Stripe confirms nothing was paid and nothing can be.
+declare o public.orders;
+begin
+  select * into o from public.orders where id = p_order_id for update;
+  if not found then raise exception 'Order unavailable'; end if;
+  if o.status <> 'cancelled' or o.payment_intent_id is not null or o.refund_status <> 'needs_review' then return o.refund_status; end if;
+  if p_payment_intent is not null and (p_amount is distinct from o.total_cents or p_currency is distinct from 'usd') then
+    raise exception 'Payment does not match order';
+  end if;
+  update public.orders set checkout_session_id = p_session_id, payment_intent_id = p_payment_intent,
+    refund_status = case when p_payment_intent is null then 'none' else 'pending' end, updated_at = now()
+  where id = o.id returning * into o;
+  return o.refund_status;
+end;
+$$;
+revoke all on function public.resolve_order_payment(uuid,text,text,integer,text) from public, anon, authenticated;
+grant execute on function public.resolve_order_payment(uuid,text,text,integer,text) to service_role;
 
 create or replace function public.record_order_refund(
   p_order_id uuid, p_refund_id text, p_payment_intent text, p_amount integer,
@@ -133,7 +157,7 @@ declare
   secret_headers jsonb := jsonb_build_object('Content-Type','application/json','x-notify-secret','__NOTIFY_SECRET__');
 begin
   if exists(select 1 from public.orders where status = 'cancelled'
-      and (refund_status = 'pending' or (refund_status = 'succeeded' and refund_reversal_status = 'unchecked'))) then
+      and (refund_status = 'pending' or (refund_status = 'needs_review' and payment_intent_id is null) or (refund_status = 'succeeded' and refund_reversal_status = 'unchecked'))) then
     perform net.http_post(url := 'https://gqwihtfjmxqxkzssnsrk.supabase.co/functions/v1/stripe',
       headers := secret_headers, body := jsonb_build_object('action','recover_refunds'));
   end if;

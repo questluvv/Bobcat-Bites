@@ -94,6 +94,10 @@ begin
     end if;
     if o.status = 'pending_payment' then
       update public.orders set status = 'placed', payment_intent_id = p_payment_intent, updated_at = now() where id = o.id;
+    elsif o.status = 'cancelled' and o.payment_intent_id is null then
+      -- Paid after it was cancelled. Keep the payment and owe the money back; the
+      -- scheduled check sends it. refund_status is added by the next migration.
+      update public.orders set payment_intent_id = p_payment_intent, refund_status = 'pending', updated_at = now() where id = o.id;
     elsif o.payment_intent_id is distinct from p_payment_intent then
       raise exception 'Paid order needs reconciliation';
     end if;

@@ -190,6 +190,62 @@ test('finding 5: refunding the student without taking back the truck share is fl
   assert.deepEqual([row.refund_status, row.refund_reversal_status], ['succeeded', 'needs_review']);
 });
 
+// Older code could move an order to the kitchen and fail to save which payment paid for it.
+async function lostPayment({ paid = true, session = false } = {}) {
+  const r = await checkout([{ menu_item_id: await addItem('Plate', 1750), quantity: 1 }]);
+  const s = [...world.sessions.values()].find((x) => x.url === r.url);
+  if (paid) studentPays(r.url);
+  await sql(`update orders set status='placed', payment_intent_id=null, checkout_session_id = case when $2 then checkout_session_id end where id=$1`, [r.order_id, session]);
+  return { id: r.order_id, s, pay: world.payments.get(s.payment_intent) };
+}
+const problems = async (id) => (await sql('select problem, amount_cents from refund_problems where order_id=$1', [id])).map((p) => [p.problem, p.amount_cents]);
+test('lost payment id: cancelling finds the payment in Stripe and refunds 1750', async () => {
+  for (const [session, cancel] of [[true, vendorCancel], [false, studentCancel]]) {
+    const o = await lostPayment({ session });
+    assert.deepEqual([(await cancel(o.id)).amount_cents, o.pay.refunds.map((x) => x.amount), o.pay.reversed, o.pay.feeRefunded], [1750, [1750], 1750, 123]);
+    const row = await order(o.id);
+    assert.deepEqual([row.status, row.refund_status, row.payment_intent_id, row.checkout_session_id], ['cancelled', 'succeeded', o.s.payment_intent, o.s.id]);
+  }
+});
+test('truly unpaid order: cancels cleanly, closes its payment page, no refund and no message', async () => {
+  for (const status of ['open', 'expired']) {
+    const o = await lostPayment({ paid: false, session: true });
+    o.s.status = status;
+    const r = await vendorCancel(o.id);
+    assert.deepEqual([r.status, r.refunded, r.refund_status, r.amount_cents], [200, false, 'none', 0]);
+    assert.equal(o.s.status, 'expired');
+    assert.deepEqual([(await order(o.id)).status, refundPosts().length, told(), await problems(o.id)], ['cancelled', 0, [], []]);
+  }
+});
+test('payment cannot be determined: flagged with its 1750 cents, then settled when Stripe answers', async () => {
+  const o = await lostPayment();
+  world.offline = (m, path) => path.startsWith('checkout/sessions');
+  assert.deepEqual([(await vendorCancel(o.id)).refund_status, (await order(o.id)).status], ['needs_review', 'cancelled']);
+  assert.deepEqual(await problems(o.id), [['refund needs_review', 1750]]);
+  await recover();
+  assert.equal(o.pay.refunds.length, 0);
+  world.offline = null;
+  await recover();
+  assert.deepEqual([(await order(o.id)).refund_status, o.pay.refunds.map((x) => x.amount)], ['succeeded', [1750]]);
+});
+test('no session in Stripe, or one for other cents, is never treated as unpaid', async () => {
+  const gone = await lostPayment(); world.sessions.delete(gone.s.id);
+  const other = await lostPayment(); other.s.amount_total = 1700;
+  for (const o of [gone, other]) {
+    assert.equal((await vendorCancel(o.id)).refund_status, 'needs_review');
+    assert.deepEqual(await problems(o.id), [['refund needs_review', 1750]]);
+  }
+  assert.equal(refundPosts().length, 0);
+});
+test('a payment landing on an already cancelled order is saved and refunded, not lost', async () => {
+  const r = await checkout([{ menu_item_id: await addItem('Plate', 1750), quantity: 1 }]);
+  await sql(`update orders set status='cancelled' where id=$1`, [r.order_id]);
+  const s = studentPays(r.url);
+  assert.equal(await webhook('checkout.session.completed', s), 200);
+  assert.deepEqual([(await order(r.order_id)).status, (await order(r.order_id)).refund_status], ['cancelled', 'pending']);
+  await age(r.order_id, 30); await recover();
+  assert.deepEqual(world.payments.get(s.payment_intent).refunds.map((x) => x.amount), [1750]);
+});
 test('the watchdog counts problems and calls out without exposing anything to browsers', async () => {
   const o = await paidOrder();
   dashboardRefund(o.pi, { amount: 1000 });
