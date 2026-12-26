@@ -15,7 +15,8 @@
 //   APP_URL                  live origin students return to. NO trailing slash.
 //
 // ORDER LIFECYCLE (why 'pending_payment' exists):
-//   create_checkout inserts the order as 'pending_payment'. The vendor app only
+//   create_checkout claims the order as 'pending_payment', one open checkout per
+//   student and truck (claim_checkout), so a retry reuses its Stripe session. The vendor app only
 //   queries placed/confirmed/ready, and the DB trigger only pushes the "new
 //   order" alert on entry to 'placed'. So the truck learns about an order when
 //   Stripe confirms payment — never when the student merely taps Pay and then
@@ -90,7 +91,7 @@ async function stripe(path: string, params?: Record<string, unknown>, method = "
     body: method === "GET" ? undefined : form(params ?? {}),
   });
   const body = await res.json();
-  if (!res.ok) throw Object.assign(new Error(body?.error?.message || "Stripe error"), { code: body?.error?.code });
+  if (!res.ok) throw Object.assign(new Error(body?.error?.message || "Stripe error"), { code: body?.error?.code, status: res.status });
   return body;
 }
 
@@ -153,16 +154,32 @@ async function verifyStripeSig(payload: string, header: string | null, tolerance
   return diff === 0;
 }
 
-async function insertRow(table: string, row: Record<string, unknown>, optional: string[]) {
-  let attempt = { ...row };
-  for (let i = 0; i <= optional.length; i++) {
-    const { data, error } = await admin.from(table).insert(attempt).select().maybeSingle();
-    if (!error) return data;
-    const missing = optional.find((c) => c in attempt && error.message.includes(c));
-    if (!missing) throw new Error(error.message);
-    delete attempt[missing];
+// Take back an order nobody can pay any more. The session check matters: another
+// request may have attached a payable session to this order since we read it.
+async function cancelUnpaid(orderId: string, sessionId: string | null) {
+  const now = new Date().toISOString();
+  const q = admin.from("orders").update({ status: "cancelled", cancelled_at: now, updated_at: now })
+    .eq("id", orderId).eq("status", "pending_payment");
+  const { error } = await (sessionId ? q.eq("checkout_session_id", sessionId) : q.is("checkout_session_id", null));
+  if (error) throw error;
+}
+
+// One order, one Stripe session. Stripe keeps the key for at least 24 hours and
+// replays the first answer, so a lost response is safe to ask for again. A 409
+// means another request holding the same key is still running.
+async function openSession(orderId: string, params: Record<string, unknown>) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await stripe("checkout/sessions", params, "POST", "checkout_" + orderId);
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      // No status means the connection failed and the outcome is unknown.
+      const retry = status === undefined || status === 409 || status === 429;
+      if (!retry || attempt === 5) throw e;
+      console.error("[checkout] retrying session for order", orderId, "-", (e as Error).message);
+      await new Promise((r) => setTimeout(r, 200 * attempt));
+    }
   }
-  throw new Error("insert failed");
 }
 
 async function userFromReq(req: Request) {
@@ -357,11 +374,13 @@ Deno.serve(async (req) => {
 
     // ---- student: paid checkout ----
     if (action === "create_checkout") {
-      const { device_key, student_name, phone, vendor_id, items } = body as {
-        device_key: string; student_name: string; phone?: string; vendor_id: string;
+      const { device_key, student_name, phone, vendor_id, items, checkout_key } = body as {
+        device_key: string; student_name: string; phone?: string; vendor_id: string; checkout_key?: string;
         items: { menu_item_id: string; variant_id?: string; modifier_ids?: string[]; quantity: number }[];
       };
       if (typeof device_key !== "string" || device_key.length < 16 || device_key.length > 200 || typeof student_name !== "string" || !student_name.trim() || student_name.length > 100 || (phone != null && (typeof phone !== "string" || phone.length > 32)) || typeof vendor_id !== "string" || !items?.length) return json({ error: "Missing order details" }, 400);
+      // Optional so an app page cached before this existed can still order.
+      if (checkout_key != null && (typeof checkout_key !== "string" || !/^[\w-]{16,100}$/.test(checkout_key))) return json({ error: "Missing order details" }, 400);
       // Bound the array: every element becomes a row insert, so an unbounded
       // list is a cheap way to make one request do unbounded database work.
       if (!Array.isArray(items) || items.length > 20) return json({ error: "1-20 items per order" }, 400);
@@ -457,30 +476,19 @@ Deno.serve(async (req) => {
 
       if (!Number.isSafeInteger(total) || total < 50 || total > 100000) return json({ error: "Order total must be between $0.50 and $1,000" }, 400);
 
-      let { data: student } = await admin.from("students").select("*").eq("device_key", device_key).maybeSingle();
-      if (!student) {
-        student = await insertRow("students", { device_key, full_name: student_name.trim(), phone: phone?.trim() || null }, ["phone"]);
-      } else {
-        await admin.from("students").update({ full_name: student_name.trim(), phone: phone?.trim() || student.phone }).eq("id", student.id);
-      }
+      // Upsert, so two first-ever taps at once cannot collide creating the student.
+      // A blank phone is left out rather than erasing the saved one.
+      const { data: student, error: studentError } = await admin.from("students").upsert({
+        device_key, full_name: student_name.trim(), ...(phone?.trim() ? { phone: phone.trim() } : {}),
+      }, { onConflict: "device_key" }).select("id").single();
+      if (studentError) throw studentError;
 
-      const pickup_code = String(Math.floor(1000 + Math.random() * 9000));
-      // 'pending_payment' keeps this out of the vendor's queue and suppresses the
-      // new-order push until the webhook confirms Stripe took the money.
-      const order = await insertRow("orders", {
-        student_id: student.id, vendor_id, status: "pending_payment", pickup_code,
-        total_cents: total, subtotal_cents: total,
-      }, ["subtotal_cents"]);
-      for (const ln of lines) {
-        await insertRow("order_items", {
-          order_id: order.id, menu_item_id: ln.item_id, item_name_snapshot: ln.name,
-          unit_price_cents: ln.unit, quantity: ln.qty,
-        }, ["menu_item_id"]);
-      }
+      // The same cart in a different order is still the same cart.
+      const sortKey = (ln: { item_id: string; name: string }) => ln.item_id + "|" + ln.name;
+      lines.sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : 1));
 
       const { fee, safeBps, safeFixed } = computePlatformFeeCents(total);
       console.log("[fee_debug] " + JSON.stringify({
-        order_id: order.id,
         total_cents: total,
         raw_FEE_BPS: FEE_BPS,
         raw_FEE_FIXED_CENTS: FEE_FIXED,
@@ -491,51 +499,108 @@ Deno.serve(async (req) => {
         expected_7pct_cents: Math.round(total * 0.07),
         expected_7pct_dollars: (Math.round(total * 0.07) / 100).toFixed(2),
       }));
-      let session;
-      try {
-        session = await stripe("checkout/sessions", {
-          mode: "payment",
-          payment_method_types: ["card"],
-          line_items: lines.map((ln) => ({
-            quantity: ln.qty,
-            price_data: { currency: "usd", unit_amount: ln.unit, product_data: { name: ln.name } },
-          })),
-          payment_intent_data: { application_fee_amount: fee, transfer_data: { destination: vendor.payout_account_id } },
-          metadata: { order_id: order.id },
-          success_url: APP_URL + "/index.html?paid=1",
-          cancel_url: APP_URL + "/index.html?pay_cancelled=1",
-          expires_at: Math.floor(Date.now() / 1000) + 1800,
-        });
-      } catch (e) {
-        // The order row was inserted before this call, so a rejection here
-        // strands it. Nothing will ever clear it on its own: no session was
-        // created, so checkout.session.expired never fires for it, and the row
-        // sits at 'pending_payment' forever showing the student a ghost order.
-        // Take it back out before returning.
-        const now = new Date().toISOString();
-        await admin.from("orders")
-          .update({ status: "cancelled", cancelled_at: now, updated_at: now })
-          .eq("id", order.id).eq("status", "pending_payment");
+      const params = {
+        mode: "payment",
+        payment_method_types: ["card"],
+        line_items: lines.map((ln) => ({
+          quantity: ln.qty,
+          price_data: { currency: "usd", unit_amount: ln.unit, product_data: { name: ln.name } },
+        })),
+        payment_intent_data: { application_fee_amount: fee, transfer_data: { destination: vendor.payout_account_id } },
+        success_url: APP_URL + "/index.html?paid=1",
+        cancel_url: APP_URL + "/index.html?pay_cancelled=1",
+      };
+      // Covers everything sent to Stripe, because Stripe refuses a repeated key
+      // whose parameters changed. Any difference here means a new order instead.
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(params)));
+      const claim = {
+        p_student_id: student.id, p_vendor_id: vendor_id, p_checkout_key: checkout_key ?? null,
+        p_fingerprint: [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+        // The order starts as 'pending_payment', which keeps it out of the vendor's
+        // queue and off their alerts until the webhook confirms Stripe took the money.
+        p_total_cents: total, p_pickup_code: String(Math.floor(1000 + Math.random() * 9000)),
+        p_lines: lines.map((ln) => ({
+          menu_item_id: ln.item_id, item_name_snapshot: ln.name, unit_price_cents: ln.unit, quantity: ln.qty,
+        })),
+      };
+      const alreadyPaid = () => json({ error: "You already paid for this order. Check Orders.", code: "already_paid" }, 409);
 
-        const msg = (e as Error).message;
-        console.error("[checkout] session rejected for order", order.id, "-", msg);
-        // A truck whose Connect account has no transfers capability is not a
-        // server fault and the student can do nothing about it, so it must not
-        // surface as the generic "something went wrong". This is the same
-        // situation as having no payout account at all — onboarding is simply
-        // unfinished — so it returns the same code the app already handles.
-        if (/capabilit|transfers|charges_enabled|not.*activated/i.test(msg)) {
-          return json({
-            error: "This truck hasn't finished setting up card payments yet — check back soon.",
-            code: "no_card_payments",
-          }, 400);
+      // Each pass either answers or clears one stale checkout out of the way. The
+      // limit only matters if tabs keep replacing each other's carts.
+      for (let pass = 0; pass < 5; pass++) {
+        const { data: claimed, error: claimError } = await admin.rpc("claim_checkout", claim);
+        if (claimError) throw claimError;
+        const { outcome, order } = claimed;
+        if (outcome === "paid") return alreadyPaid();
+
+        if (order.checkout_session_id) {
+          const path = "checkout/sessions/" + order.checkout_session_id;
+          let open = await stripe(path, undefined, "GET");
+          if (outcome === "replace" && open.status === "open") {
+            try {
+              open = await stripe(path + "/expire");
+            } catch (e) {
+              // Most likely paid or expired a moment ago; the fresh read decides.
+              console.error("[checkout] could not expire session for order", order.id, "-", (e as Error).message);
+              open = await stripe(path, undefined, "GET");
+            }
+          }
+          if (open.status === "complete") {
+            // Paid, but the webhook has not landed. Free the slot so a deliberate
+            // second order works; the webhook still places this one.
+            const { error } = await admin.from("orders").update({ checkout_open: false }).eq("id", order.id);
+            if (error) throw error;
+            if (!checkout_key) return alreadyPaid();
+            continue;
+          }
+          if (open.status === "expired") { await cancelUnpaid(order.id, open.id); continue; }
+          if (outcome === "replace") throw new Error("Previous checkout is still open");
+          return json({ url: open.url, order_id: order.id, pickup_code: order.pickup_code });
         }
-        throw e;
+        if (outcome === "replace") { await cancelUnpaid(order.id, null); continue; }
+
+        let session;
+        try {
+          session = await openSession(order.id, {
+            ...params, metadata: { order_id: order.id },
+            // From the order, not the clock, so a retry sends identical parameters.
+            // Stripe's minimum is 30 minutes; the extra 5 leave room for a retry.
+            expires_at: Math.floor(Date.parse(order.created_at) / 1000) + 2100,
+          });
+        } catch (e) {
+          // Another request is still opening this same session; leave its order alone.
+          if ((e as { status?: number }).status === 409) return json({ error: "Your payment page is still opening. Try again in a moment." }, 409);
+          // No session was saved, so checkout.session.expired will never clear this
+          // order. Take it back, or the student keeps seeing a ghost order.
+          await cancelUnpaid(order.id, null);
+
+          const msg = (e as Error).message;
+          console.error("[checkout] session rejected for order", order.id, "-", msg);
+          // A truck whose Connect account has no transfers capability is not a
+          // server fault and the student can do nothing about it, so it must not
+          // surface as the generic "something went wrong". This is the same
+          // situation as having no payout account at all — onboarding is simply
+          // unfinished — so it returns the same code the app already handles.
+          if (/capabilit|transfers|charges_enabled|not.*activated/i.test(msg)) {
+            return json({
+              error: "This truck hasn't finished setting up card payments yet — check back soon.",
+              code: "no_card_payments",
+            }, 400);
+          }
+          throw e;
+        }
+        // Save the session even if the order was cancelled meanwhile, so Stripe's
+        // later events for it still match. Only a live order is sent to payment.
+        const { data: bound, error: bindError } = await admin.from("orders")
+          .update({ checkout_session_id: session.id }).eq("id", order.id).select("status").single();
+        if (bindError) throw bindError; // Do not redirect until the binding is durable.
+        if (bound.status === "cancelled") {
+          await stripe("checkout/sessions/" + session.id + "/expire");
+          return json({ error: "This checkout was replaced by a newer one. Try again." }, 409);
+        }
+        return json({ url: session.url, order_id: order.id, pickup_code: order.pickup_code });
       }
-      const { error: sessionError } = await admin.from("orders")
-        .update({ checkout_session_id: session.id }).eq("id", order.id).eq("status", "pending_payment");
-      if (sessionError) throw sessionError; // Do not redirect until the binding is durable.
-      return json({ url: session.url, order_id: order.id, pickup_code });
+      return json({ error: "Your cart is open in another tab. Close it and try again." }, 409);
     }
 
     return json({ error: "Unknown action" }, 400);

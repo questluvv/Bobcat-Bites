@@ -328,6 +328,13 @@ const sb = supabase.createClient(SUPABASE_URL, KEY);
 // Device identity (no login needed for v0)
 let deviceKey = localStorage.getItem("bb_device_key");
 if (!deviceKey) { deviceKey = crypto.randomUUID() + "-" + Math.random().toString(36).slice(2, 10); localStorage.setItem("bb_device_key", deviceKey); }
+// Names one checkout. Shared by every tab until it is paid, so the server can tell
+// a retry from a second order. The server enforces this; the key only helps it.
+function checkoutKey() {
+  let k = localStorage.getItem("bb_checkout_key");
+  if (!k) { k = crypto.randomUUID(); localStorage.setItem("bb_checkout_key", k); }
+  return k;
+}
 
 let state = { screen: "trucks", trucks: [], trucksLoaded: false, menu: [], truck: null, cart: [], sheet: null, orders: [], pollTimer: null, tickTimer: null, truckTimer: null };
 const isOrderable = (t) => !!t && t.is_open && !t.orders_paused;
@@ -760,7 +767,7 @@ async function refreshTruck() {
 }
 
 async function openTruck(id) {
-  state.truck = state.trucks.find((t) => t.id === id); state.cart = []; state.sheet = null; state.screen = "menu"; render();
+  state.truck = state.trucks.find((t) => t.id === id); state.cart = []; state.checkoutKey = checkoutKey(); state.sheet = null; state.screen = "menu"; render();
   clearInterval(state.tickTimer); clearInterval(state.truckTimer);
   state.tickTimer = setInterval(renderIfCounting, 1000);
   state.truckTimer = setInterval(refreshTruck, 10000);
@@ -961,7 +968,7 @@ async function placeOrder() {
   const details = {
     device_key: deviceKey,
     student_name: $("s_name").value.trim(), phone: $("s_phone").value.trim(),
-    vendor_id: state.truck.id,
+    vendor_id: state.truck.id, checkout_key: state.checkoutKey,
     items: state.cart.map((l) => ({ menu_item_id: l.menu_item_id, variant_id: l.variant_id || undefined, modifier_ids: l.modifier_ids, quantity: l.qty })),
   };
   localStorage.setItem("bb_name", details.student_name);
@@ -976,6 +983,12 @@ async function placeOrder() {
     const res = await stripeApi({ action: "create_checkout", ...details });
     location.href = res.url; // off to Stripe Checkout; webhook flips the order to "placed"
   } catch (e) {
+    if (e.code === "already_paid") {
+      if (!confirm("You already paid for this order. Do you want to pay for another one?")) return go("orders");
+      localStorage.removeItem("bb_checkout_key");
+      state.checkoutKey = checkoutKey();
+      return placeOrder();
+    }
     toast(e.message, "error");
     btn.disabled = false;
     btn.textContent = `Pay ${money(cartTotal())} with card`;
@@ -1022,6 +1035,7 @@ async function clearOrderAccess() {
   }
   localStorage.removeItem("bb_device_key");
   localStorage.removeItem("bb_name");
+  localStorage.removeItem("bb_checkout_key");
   location.reload(); // Starts again with a new device_key and nothing in memory.
 }
 
@@ -1178,6 +1192,7 @@ function render() {
 // Coming back from Stripe Checkout?
 const backFromPay = new URLSearchParams(location.search);
 if (backFromPay.has("paid")) {
+  localStorage.removeItem("bb_checkout_key"); // The next cart is a new order.
   history.replaceState(null, "", location.pathname);
   go("orders");
   requestNotifyPermission();

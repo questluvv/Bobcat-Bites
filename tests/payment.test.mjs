@@ -21,7 +21,7 @@ function harness({ rpcError = null, claim = null, refund = null, outcome = null,
     auth: { getUser: async () => ({ data: { user: { id: 'vendor-user' } } }) },
   };
   const context = vm.createContext({
-    createClient: () => db, Request, Response, URL, URLSearchParams, TextEncoder, AbortSignal,
+    createClient: () => db, Request, Response, URL, URLSearchParams, TextEncoder, AbortSignal, setTimeout,
     crypto: webcrypto, console: { log() {}, error: (...a) => logs.push(a.join(' ')) },
     fetch: async (url, opts) => { fetches.push({ url, opts }); return respond?.(url, opts) ?? Response.json(refund); },
     Deno: { env: { get: (name) => ({ STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' })[name] ?? 'fixture' }, serve: (fn) => { handler = fn; } },
@@ -212,4 +212,33 @@ test('all inline browser scripts still parse and vendor screens remain defined',
       assert.match(html, /vendor_transition_order/);
     }
   }
+});
+
+test('every tab sends one shared checkout key; paying again needs a yes and a new key', async () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const fn = (name) => html.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`))[0];
+  const store = new Map();
+  const tab = (respond, yes) => {
+    const sent = [], went = [], location = {};
+    const ctx = vm.createContext({
+      crypto: webcrypto, location, deviceKey: 'fixture-device-key', toast() {}, money: String, cartTotal: () => 1800,
+      localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
+      $: () => ({ value: 'Fixture', focus() {} }), isOrderable: () => true, confirm: () => yes, go: (s) => went.push(s),
+      state: { truck: { id: 'vendor-fixture' }, cart: [{ menu_item_id: 'item-fixture', modifier_ids: [], qty: 1 }] },
+      stripeApi: async (body) => { sent.push(body.checkout_key); return respond(sent.length); },
+    });
+    vm.runInContext(fn('checkoutKey') + fn('placeOrder') + 'state.checkoutKey = checkoutKey();', ctx);
+    return { sent, went, location, tap: () => vm.runInContext('placeOrder()', ctx) };
+  };
+  const paid = () => { throw Object.assign(new Error('paid'), { code: 'already_paid' }); };
+  const a = tab(() => ({ url: 'https://checkout.example/a' })), b = tab(paid, false);
+  const again = tab((n) => n === 1 ? paid() : { url: 'https://checkout.example/b' }, true);
+  await a.tap(); await b.tap(); await again.tap();
+  assert.equal(a.location.href, 'https://checkout.example/a');
+  assert.deepEqual(b.sent, a.sent);
+  assert.deepEqual(b.went, ['orders']);
+  assert.equal(b.location.href, undefined);
+  assert.equal(again.sent[0], a.sent[0]);
+  assert.notEqual(again.sent[1], a.sent[0]);
+  assert.equal(again.location.href, 'https://checkout.example/b');
 });
