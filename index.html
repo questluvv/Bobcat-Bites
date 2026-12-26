@@ -328,6 +328,12 @@ const sb = supabase.createClient(SUPABASE_URL, KEY);
 // Device identity (no login needed for v0)
 let deviceKey = localStorage.getItem("bb_device_key");
 if (!deviceKey) { deviceKey = crypto.randomUUID() + "-" + Math.random().toString(36).slice(2, 10); localStorage.setItem("bb_device_key", deviceKey); }
+// Another tab cleared access or started over with a new key. This tab still holds the
+// old orders in memory, so start again too.
+let clearingAccess = false;
+window.addEventListener("storage", (e) => {
+  if (!clearingAccess && (e.key === "bb_device_key" || e.key === null) && e.newValue !== deviceKey) location.reload();
+});
 
 let state = { screen: "trucks", trucks: [], trucksLoaded: false, menu: [], truck: null, cart: [], sheet: null, orders: [], pollTimer: null, tickTimer: null, truckTimer: null };
 const isOrderable = (t) => !!t && t.is_open && !t.orders_paused;
@@ -1004,6 +1010,10 @@ async function clearOrderAccess() {
   if (!confirm(active
     ? "You still have an order in progress. If you clear access, you'll lose its pickup code and updates on this device. The order won't be cancelled.\n\nClear anyway?"
     : "Remove your orders and name from this device? You won't be able to see these orders here again.")) return;
+  // Access goes first, so nothing below can leave it behind.
+  clearingAccess = true;
+  localStorage.removeItem("bb_device_key");
+  localStorage.removeItem("bb_name");
   try {
     const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
     const sub = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
@@ -1012,16 +1022,16 @@ async function clearOrderAccess() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ device_key: deviceKey, subscription: sub.toJSON(), unsubscribe: true }),
+        signal: AbortSignal.timeout(8000),
       });
-      if (!res.ok) console.error("[push] server unsubscribe rejected:", res.status);
-      await sub.unsubscribe();
+      if (!res.ok) throw new Error("server returned " + res.status);
+      // Only ours to remove. The vendor app in this browser shares the subscription.
+      if ((await res.json()).removed) await sub.unsubscribe();
     }
   } catch (e) {
     console.error("[push] unsubscribe failed:", e?.message ?? e);
-    return toast("Couldn't turn off alerts for this device. Check your connection and try again.", "error");
+    alert("Your orders are cleared, but alerts for them may still reach this device. Turn off notifications for this site to stop them.");
   }
-  localStorage.removeItem("bb_device_key");
-  localStorage.removeItem("bb_name");
   location.reload(); // Starts again with a new device_key and nothing in memory.
 }
 
@@ -1031,8 +1041,14 @@ async function loadOrders() {
     const fresh = res.orders || [];
     notifyOrderChanges(state.orders, fresh);
     state.orders = fresh;
+    state.ordersStale = false;
     if (state.screen === "orders") render();
-  } catch (e) { /* keep last state */ }
+  } catch (e) {
+    // Keep the last good list, but say that it is old.
+    console.error("[orders] refresh failed:", e?.message ?? e);
+    state.ordersStale = true;
+    if (state.screen === "orders") render();
+  }
 }
 function renderIfCounting() {
   if (state.screen === "orders" && state.orders.some((o) => o.status === "confirmed")) return render();
@@ -1154,6 +1170,7 @@ function render() {
   if (state.screen === "orders") {
     const canAskNotify = "Notification" in window && Notification.permission === "default";
     v.innerHTML = `<h2>My orders</h2>` +
+      (state.ordersStale ? `<div class="banner warn">Couldn't refresh your orders. What you see may be out of date. Trying again…</div>` : "") +
       (canAskNotify ? `<div class="banner">🔔 <a href="javascript:void(0)" onclick="requestNotifyPermission()" style="color:inherit;font-weight:700">Turn on notifications</a> to know the moment your order's confirmed or ready.</div>` : "") +
       (state.orders.length ? state.orders.map((o) => {
         const cd = o.status === "confirmed" ? countdownFor(o) : null;
@@ -1162,7 +1179,7 @@ function render() {
           ${locationLink(o.vendors?.default_location, "")}<div class="muted">${new Date(o.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
           ${(o.order_items || []).map((i) => `<div class="item"><span>${i.quantity}× ${esc(i.item_name_snapshot)}</span><span>${money(i.unit_price_cents * i.quantity)}</span></div>`).join("")}
           <div class="total"><span>Total</span><span>${money(o.total_cents)}</span></div>
-          ${o.status === "cancelled" ? `<div class="banner">${o.refund_status === "succeeded" ? "Refund succeeded; bank posting may take several business days." : o.refund_status === "none" ? "Order cancelled." : "Refund is not confirmed. Contact support if it remains pending."}</div>` : ""}
+          ${o.status === "cancelled" ? `<div class="banner">${o.refund_status === "succeeded" ? "Refund succeeded; bank posting may take several business days." : o.refund_status === "none" ? "Order cancelled." : o.refund_status === "pending" ? "Order cancelled. Your refund isn't confirmed yet. We check it automatically; contact support if this doesn't change by tomorrow." : o.refund_status === "failed" ? "Your refund didn't go through. Contact support so we can get your money back to you." : "We're checking your refund by hand. Contact support if you have a question."}</div>` : ""}
           ${o.status === "placed" ? `<div class="banner">Waiting for the truck to confirm…</div><div style="text-align:center"><button class="link" style="color:var(--red)" onclick="studentCancel('${o.id}')">Cancel order</button></div>` : ""}
           ${o.status === "pending_payment" ? (abandonedPayment(o)
             ? `<div class="banner">Payment is still unconfirmed. A charge may have completed while updates were delayed. Check this order or contact support before paying again.</div>`

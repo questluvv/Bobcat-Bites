@@ -504,8 +504,12 @@ async function startBreak(min) {
 
 // ---------- menu ----------
 async function loadMenu() {
-  const { data } = await sb.from("menu_items").select("*").eq("vendor_id", state.vendor.id).order("created_at");
-  state.menu = data || []; render();
+  const { data, error } = await sb.from("menu_items").select("*").eq("vendor_id", state.vendor.id).order("created_at");
+  if (error) {
+    console.error("[menu] load failed:", error.message);
+    return toast("Couldn't load your menu. Check your connection and try again.", "error");
+  }
+  state.menu = data; render();
 }
 async function addItem() {
   const name = $("m_name").value.trim(), price = Math.round(parseFloat($("m_price").value) * 100), prep = parseInt($("m_prep").value) || 10;
@@ -519,16 +523,31 @@ async function toggleItem(id, val) { await sb.from("menu_items").update({ is_ava
 async function deleteItem(id) { if (!confirm("Delete this item?")) return; const { error } = await sb.from("menu_items").delete().eq("id", id); if (error) toast("Can't delete (already ordered?) — mark unavailable instead.", "error"); loadMenu(); }
 
 // ---------- orders ----------
+const ORDER_COLS = "id,status,refund_status,eta_minutes,pickup_code,total_cents,created_at,confirmed_at,payment_intent_id,students(full_name,phone),order_items(item_name_snapshot,quantity,notes)";
 async function loadOrders() {
-  const { data } = await sb.from("orders")
+  const { data, error: loadError } = await sb.from("orders")
     // payment_intent_id is read so cancelOrder can refuse to "cancel" a paid
     // order without refunding it. Its presence is the only local evidence that
     // money changed hands.
-    .select("id,status,eta_minutes,pickup_code,total_cents,created_at,confirmed_at,payment_intent_id,students(full_name,phone),order_items(item_name_snapshot,quantity,notes)")
+    .select(ORDER_COLS)
     .eq("vendor_id", state.vendor.id)
     .in("status", ["placed", "confirmed", "ready"])
     .order("created_at");
-  state.orders = data || [];
+  if (loadError) {
+    // An outage must never look like an empty kitchen. Keep the last good queue.
+    console.error("[orders] refresh failed:", loadError.message);
+    state.ordersStale = true;
+    if (state.screen === "orders") render();
+    return;
+  }
+  state.ordersStale = false;
+  state.orders = data;
+  // Cancelled orders whose refund is not settled, so someone can act on them.
+  const { data: refunds, error: refundError } = await sb.from("orders").select(ORDER_COLS)
+    .eq("vendor_id", state.vendor.id).eq("status", "cancelled").in("refund_status", ["pending", "failed", "needs_review"])
+    .gt("created_at", new Date(Date.now() - 30 * 86400000).toISOString()).order("created_at", { ascending: false }).limit(20);
+  if (refundError) console.error("[orders] refund list failed:", refundError.message);
+  else state.refunds = refunds;
   const n = state.orders.filter((o) => o.status === "placed").length;
   $("orderBadge").innerHTML = n ? `<span class="badge">${n}</span>` : "";
   // Break timer expired → come off pause automatically
@@ -554,6 +573,18 @@ async function cancelOrder(id, started) {
   } catch (e) {
     console.error("[orders] cancel failed for", id, "-", e?.message ?? e);
     toast("Could not complete cancellation. Refresh and check the order before retrying.", "error");
+  }
+  loadOrders();
+}
+
+// Safe to press more than once: the server looks for an existing refund first.
+async function checkRefund(id) {
+  try {
+    const r = await stripeApi({ action: "cancel_order", order_id: id });
+    toast(r.refunded ? "Refund confirmed" : r.refund_status === "pending" ? "Stripe is still processing this refund" : "This refund needs support. Contact Bobcat Bites.", r.refunded ? undefined : "error");
+  } catch (e) {
+    console.error("[refund] check failed for", id, "-", e?.message ?? e);
+    toast("Refund still not confirmed. Try again in a few minutes.", "error");
   }
   loadOrders();
 }
@@ -657,7 +688,8 @@ function render() {
     loadOrdersOnce();
     state.pollTimer = setInterval(loadOrders, 8000);
     const groups = { placed: "🆕 New — confirm with an ETA", confirmed: "👨‍🍳 In the kitchen", ready: "✅ Ready — waiting for pickup" };
-    v.innerHTML = (vd.status !== "approved" ? `<div class="banner">Your truck is <b>${vd.status}</b> — students can't see you until an admin approves it.</div>` : "") +
+    v.innerHTML = (state.ordersStale ? `<div class="banner">Couldn't refresh orders. This list may be out of date and new orders may be missing. Trying again…</div>` : "") +
+      (vd.status !== "approved" ? `<div class="banner">Your truck is <b>${vd.status}</b> — students can't see you until an admin approves it.</div>` : "") +
       (!vd.is_open ? `<div class="banner">You're marked <b>closed</b> — open up in My Truck to receive orders.</div>` : "") +
       (vd.is_open && vd.orders_paused ? `<div class="banner">⏸️ On break — students see "Back soon"${vd.paused_until ? ` and orders reopen ~${new Date(vd.paused_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. Resume early in My Truck.</div>` : "") +
       Object.entries(groups).map(([st, label]) => {
@@ -667,13 +699,21 @@ function render() {
             <div class="row"><h3>${esc(o.students?.full_name || "Student")} · ${money(o.total_cents)}</h3><span class="code">${esc(o.pickup_code || "")}</span></div>
             <div class="muted">${new Date(o.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${o.students?.phone ? " · 📱 " + esc(o.students.phone) : ""}${o.eta_minutes ? " · ETA " + o.eta_minutes + " min" : ""}</div>
             ${(o.order_items || []).map((i) => `<div class="item"><b>${i.quantity}×</b> ${esc(i.item_name_snapshot)}${i.notes ? `<div class="muted">📝 ${esc(i.notes)}</div>` : ""}</div>`).join("")}
+            ${o.refund_status === "needs_review" ? `<div class="banner">Stripe shows a refund on this order. Check with Bobcat Bites before making it.</div>` : ""}
             <div class="row" style="margin-top:10px">
               ${st === "placed" ? `<button class="small b-confirm" style="flex:1" onclick="confirmOrder('${o.id}')">Confirm + set ETA</button><button class="small b-danger" onclick="cancelOrder('${o.id}')">Decline</button>` : ""}
               ${st === "confirmed" ? `<button class="small b-ready" style="flex:1" onclick="setOrder('${o.id}','ready')">Mark ready 🔔</button><button class="small b-danger" onclick="cancelOrder('${o.id}', true)">Cancel</button>` : ""}
               ${st === "ready" ? `<button class="small b-done" style="flex:1" onclick="setOrder('${o.id}','picked_up')">Picked up ✓</button><button class="small b-danger" onclick="cancelOrder('${o.id}', true)">Cancel</button>` : ""}
             </div>
           </div>`).join("") : `<div class="empty">Nothing here</div>`);
-      }).join("");
+      }).join("") +
+      (state.refunds?.length ? `<h2>Refunds not finished</h2>` + state.refunds.map((o) => `
+          <div class="card">
+            <div class="row"><h3>${esc(o.students?.full_name || "Student")} · ${money(o.total_cents)}</h3></div>
+            <div class="muted">${{ pending: "Cancelled. The refund isn't confirmed yet.", failed: "The refund didn't go through. Contact Bobcat Bites.",
+              needs_review: "This refund needs a person to check it. Contact Bobcat Bites." }[o.refund_status]}</div>
+            <button class="small b-confirm" style="margin-top:10px" onclick="checkRefund('${o.id}')">${o.refund_status === "pending" ? "Retry refund" : "Check again"}</button>
+          </div>`).join("") : "");
   }
 
   if (state.screen === "menu") {

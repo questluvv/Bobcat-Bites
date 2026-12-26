@@ -94,23 +94,73 @@ async function stripe(path: string, params?: Record<string, unknown>, method = "
   return body;
 }
 
-// A refund issued by hand in the Stripe Dashboard, or by us longer ago than the
-// idempotency key lasts, makes a new refund request fail. The money has already
-// gone back, so find that refund and record it instead of staying "pending".
-async function createOrFindRefund(order: { id: string; payment_intent_id: string; total_cents: number }) {
+type RefundOrder = { id: string; status: string; payment_intent_id: string; total_cents: number };
+
+// What Stripe says happened to this payment. Only one refund for the whole order counts
+// as "the refund"; partial or repeated refunds need a person. Newest comes first, and a
+// failed refund matters only when nothing replaced it.
+async function findRefund(order: RefundOrder) {
+  const { data } = await stripe("refunds?limit=100&payment_intent=" + encodeURIComponent(order.payment_intent_id), undefined, "GET");
+  if (!data.length) return { none: true };
+  const isFull = (r: any) => r.amount === order.total_cents && r.currency === "usd";
+  const active = data.filter((r: any) => r.status !== "failed" && r.status !== "canceled");
+  if (active.length === 1 && isFull(active[0])) return { refund: active[0] };
+  if (!active.length && isFull(data[0])) return { refund: data[0] };
+  return { review: true };
+}
+
+// The one place a refund is made or recorded: cancel, retry, webhook and the scheduled
+// check all come here. Stripe is always asked first, so a refund made by hand, or by a
+// request whose answer was lost, is recorded instead of repeated.
+async function settleRefund(order: RefundOrder, opts: { create?: boolean; eventId?: string } = {}) {
+  let found: { none?: boolean; review?: boolean; refund?: any } = await findRefund(order);
+  if (found.none && opts.create) {
+    try {
+      found = { refund: await stripe("refunds", {
+        payment_intent: order.payment_intent_id, amount: order.total_cents, reverse_transfer: true,
+        refund_application_fee: true, metadata: { order_id: order.id },
+      }, "POST", "refund_" + order.id) };
+    } catch (e) {
+      // Someone may have refunded it by hand since we looked.
+      found = await findRefund(order);
+      if (found.none) throw e;
+      console.error("[refund] found another refund for order", order.id, "-", (e as Error).message);
+    }
+  }
+  if (!found.none) {
+    const { refund } = found;
+    if (!refund) console.error("[refund] order", order.id, "has partial or repeated refunds in Stripe; reconcile by hand");
+    const { data: outcome, error } = await admin.rpc("record_order_refund", {
+      p_order_id: order.id, p_refund_id: refund?.id ?? null, p_payment_intent: order.payment_intent_id,
+      p_amount: refund?.amount ?? null, p_currency: refund?.currency ?? null, p_status: refund?.status ?? "needs_review",
+      p_event_id: opts.eventId ?? null,
+    });
+    if (error) throw error;
+    await notifyRefundOutcome(order.id, outcome);
+    if (refund?.status === "succeeded" && order.status === "cancelled") await checkReversal(order);
+  }
+  // Read back rather than assume: a newer event may have been recorded meanwhile.
+  const { data: now, error } = await admin.from("orders").select("refund_status").eq("id", order.id).single();
+  if (error) throw error;
+  return now.refund_status as string;
+}
+
+// Refunding a destination charge leaves the truck's transfer and our fee where they are
+// unless asked otherwise. We always ask; a refund made by hand may not have.
+async function checkReversal(order: RefundOrder) {
   try {
-    return await stripe("refunds", {
-      payment_intent: order.payment_intent_id, reverse_transfer: true,
-      refund_application_fee: true, metadata: { order_id: order.id },
-    }, "POST", "refund_" + order.id);
+    const { latest_charge: charge } = await stripe("payment_intents/" + encodeURIComponent(order.payment_intent_id) +
+      "?expand[]=latest_charge.transfer&expand[]=latest_charge.application_fee", undefined, "GET");
+    const { transfer, application_fee: fee } = charge ?? {};
+    const complete = !!transfer && transfer.amount_reversed === transfer.amount &&
+      (fee ? fee.amount_refunded === fee.amount : !charge?.application_fee_amount);
+    if (!complete) console.error("[refund] order", order.id, "refunded, but the transfer or fee was not fully returned");
+    const { error } = await admin.from("orders")
+      .update({ refund_reversal_status: complete ? "complete" : "needs_review" }).eq("id", order.id);
+    if (error) throw error;
   } catch (e) {
-    if ((e as { code?: string }).code !== "charge_already_refunded") throw e;
-    const list = await stripe("refunds?limit=100&payment_intent=" + encodeURIComponent(order.payment_intent_id), undefined, "GET");
-    // Only a single refund for the whole order counts. Several partial refunds
-    // need a person to look at them.
-    const full = list.data?.find((r: any) => r.amount === order.total_cents && r.status === "succeeded");
-    if (!full) throw new Error("Already refunded in Stripe, but not as one full refund; reconcile by hand");
-    return full;
+    // The student's refund stands. The scheduled check looks again.
+    console.error("[refund] could not check the transfer for order", order.id, "-", (e as Error)?.message ?? e);
   }
 }
 
@@ -220,17 +270,31 @@ Deno.serve(async (req) => {
         });
         if (error) throw error;
       }
-      if (orderId && ["refund.created", "refund.updated", "refund.failed"].includes(event.type)) {
-        // Fetch current provider state so an older event cannot rewind a refund.
+      if (["refund.created", "refund.updated", "refund.failed"].includes(event.type)) {
+        // Matched by payment, not metadata: refunds made in the Dashboard carry no
+        // order_id. The event is only a prompt; current state is read from Stripe.
         const refund = await stripe("refunds/" + session.id, undefined, "GET");
-        if (refund.metadata?.order_id !== orderId) throw new Error("Refund mismatch");
-        const { data: outcome, error } = await admin.rpc("record_order_refund", {
-          p_order_id: orderId, p_refund_id: refund.id, p_payment_intent: refund.payment_intent,
-          p_amount: refund.amount, p_currency: refund.currency, p_status: refund.status,
-          p_event_id: event.id,
-        });
+        const { data: matches, error } = refund.payment_intent
+          ? await admin.from("orders").select("id,status,payment_intent_id,total_cents").eq("payment_intent_id", refund.payment_intent)
+          : { data: [], error: null };
         if (error) throw error;
-        await notifyRefundOutcome(orderId, outcome);
+        if (matches.length === 1) {
+          await settleRefund(matches[0], { eventId: event.id });
+        } else {
+          console.error("[webhook] refund", refund.id, "matches", matches.length, "orders; saved for review");
+          for (const o of matches) {
+            const { error: flagError } = await admin.rpc("record_order_refund", {
+              p_order_id: o.id, p_refund_id: null, p_payment_intent: refund.payment_intent,
+              p_amount: null, p_currency: null, p_status: "needs_review",
+            });
+            if (flagError) throw flagError;
+          }
+          const { error: saveError } = await admin.from("payment_exceptions").upsert({
+            event_id: event.id, refund_id: refund.id, payment_intent_id: refund.payment_intent ?? null,
+            amount_cents: refund.amount, reason: matches.length ? "several orders" : "no order",
+          }, { onConflict: "event_id" });
+          if (saveError) throw saveError;
+        }
       }
       return json({ received: true });
     } catch (e) {
@@ -332,27 +396,41 @@ Deno.serve(async (req) => {
       });
       if (claimError) console.error("[cancel] claim rejected for order", orderId, "-", claimError.message);
       if (claimError) return json({ error: "Order cannot be cancelled. Refresh to check its status." }, 409);
-      if (order.refund_status === "succeeded") return json({ ok: true, refunded: true, amount_cents: order.total_cents });
-      if (order.refund_status !== "pending" || !order.payment_intent_id) {
-        return json({ ok: true, refunded: false, refund_status: order.refund_status });
-      }
+      if (!order.payment_intent_id) return json({ ok: true, refunded: false, refund_status: order.refund_status });
+      let refundStatus = order.refund_status;
       try {
-        // Once a refund ID exists, retrieve it rather than creating another.
-        const refund = order.refund_id
-          ? await stripe("refunds/" + order.refund_id, undefined, "GET")
-          : await createOrFindRefund(order);
-        const { data: outcome, error } = await admin.rpc("record_order_refund", {
-          p_order_id: order.id, p_refund_id: refund.id, p_payment_intent: refund.payment_intent,
-          p_amount: refund.amount, p_currency: refund.currency, p_status: refund.status,
-        });
-        if (error) throw error;
-        await notifyRefundOutcome(order.id, outcome);
-        return json({ ok: true, refunded: refund.status === "succeeded",
-          refund_status: refund.status, amount_cents: refund.status === "succeeded" ? order.total_cents : 0 });
+        // Only a pending refund may be created. The other states just look again.
+        if (refundStatus !== "succeeded") refundStatus = await settleRefund(order, { create: refundStatus === "pending" });
       } catch (e) {
         console.error("[refund] not confirmed for order", order.id, "-", (e as Error)?.message ?? e);
         return json({ error: "Order cancelled. Refund is not confirmed; check Orders or contact support.", code: "refund_pending" }, 502);
       }
+      const refunded = refundStatus === "succeeded";
+      return json({ ok: true, refunded, refund_status: refundStatus, amount_cents: refunded ? order.total_cents : 0 });
+    }
+
+    // ---- scheduled: finish refunds that stalled (check_old_refunds in the database) ----
+    if (action === "recover_refunds") {
+      const secret = Deno.env.get("NOTIFY_SECRET");
+      if (!secret || req.headers.get("x-notify-secret") !== secret) return json({ error: "forbidden" }, 403);
+      const cols = "id,status,payment_intent_id,total_cents,refund_status";
+      // Ten minutes leaves the original cancel request time to finish by itself.
+      const { data: stalled, error } = await admin.from("orders").select(cols).eq("status", "cancelled")
+        .eq("refund_status", "pending").lt("updated_at", new Date(Date.now() - 600000).toISOString()).order("updated_at").limit(20);
+      if (error) throw error;
+      const { data: unchecked, error: uncheckedError } = await admin.from("orders").select(cols).eq("status", "cancelled")
+        .eq("refund_status", "succeeded").eq("refund_reversal_status", "unchecked").order("updated_at").limit(20);
+      if (uncheckedError) throw uncheckedError;
+      let failed = 0;
+      for (const o of [...stalled, ...unchecked]) {
+        try {
+          await settleRefund(o, { create: o.refund_status === "pending" });
+        } catch (e) {
+          failed++; // One bad order must not stop the rest; the next run retries it.
+          console.error("[refund] recovery failed for order", o.id, "-", (e as Error)?.message ?? e);
+        }
+      }
+      return json({ ok: true, checked: stalled.length + unchecked.length, failed });
     }
 
     // ---- student: paid checkout ----

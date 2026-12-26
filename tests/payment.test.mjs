@@ -102,91 +102,13 @@ test('missing menu-choice data fails closed rather than using the base price', a
   assert.equal(response.status, 400);
   assert.equal(h.fetches.length, 0);
 });
-test('pending refund is not reported as refunded and retries retain the same key', async () => {
-  const h = harness({ fromResult: { data: { id: 'vendor-fixture' } }, claim: { id: 'order-fixture', total_cents: 1500, payment_intent_id: 'pi_fixture', refund_status: 'pending' },
-    refund: { id: 're_fixture', status: 'pending', amount: 1500, currency: 'usd', payment_intent: 'pi_fixture' } });
-  for (let i = 0; i < 2; i++) {
-    const response = await h.post({ action: 'cancel_order', order_id: 'order-fixture' });
-    assert.equal(response.status, 200);
-    const data = await response.json();
-    assert.equal(data.refunded, false);
-    assert.equal(data.refund_status, 'pending');
-  }
-  assert.equal(h.fetches.length, 2);
-  assert.equal(h.fetches[0].opts.headers['Idempotency-Key'], 'refund_order-fixture');
-  assert.equal(h.fetches[1].opts.headers['Idempotency-Key'], 'refund_order-fixture');
-});
 test('failed cancellation claim never calls Stripe', async () => {
   const h = harness({ fromResult: { data: { id: 'vendor-fixture' } }, rpcError: { message: 'not eligible' } });
   assert.equal((await h.post({ action: 'cancel_order', order_id: 'other-order' })).status, 409);
   assert.equal(h.fetches.length, 0);
 });
 
-test('only a provider-succeeded refund is reported as refunded', async () => {
-  const h = harness({ fromResult: { data: { id: 'vendor-fixture' } }, claim: { id: 'order-fixture', total_cents: 1500, payment_intent_id: 'pi_fixture', refund_status: 'pending' },
-    refund: { id: 're_fixture', status: 'succeeded', amount: 1500, currency: 'usd', payment_intent: 'pi_fixture' } });
-  const response = await h.post({ action: 'cancel_order', order_id: 'order-fixture' });
-  const data = await response.json();
-  assert.equal(data.refunded, true);
-  assert.equal(data.amount_cents, 1500);
-});
-
-test('refund webhook reads current provider state before recording an older event', async () => {
-  const h = harness({ refund: { id: 're_fixture', metadata: { order_id: 'order-fixture' }, status: 'succeeded', amount: 1500, currency: 'usd', payment_intent: 'pi_fixture' } });
-  const event = { id: 'evt_refund', type: 'refund.updated', data: { object: { id: 're_fixture', status: 'pending', metadata: { order_id: 'order-fixture' } } } };
-  assert.equal((await h.webhook(event)).status, 200);
-  assert.equal(h.fetches[0].opts.method, 'GET');
-  assert.equal(h.calls[0].name, 'record_order_refund');
-  assert.equal(h.calls[0].args.p_status, 'succeeded');
-});
-
-const cancelFixture = { fromResult: { data: { id: 'vendor-fixture' } },
-  claim: { id: 'order-fixture', total_cents: 1750, payment_intent_id: 'pi_fixture', refund_status: 'pending' } };
-const alreadyRefunded = (refunds) => (url, opts) => {
-  if (String(url).includes('/functions/v1/notify')) return Response.json({ ok: true });
-  return opts.method === 'GET' ? Response.json({ data: refunds })
-    : Response.json({ error: { code: 'charge_already_refunded', message: 'Charge has already been refunded.' } }, { status: 400 });
-};
-const notifies = (h) => h.fetches.filter(f => String(f.url).includes('/functions/v1/notify'));
-
-test('a refund already made in the Stripe dashboard is found and recorded to the cent', async () => {
-  const h = harness({ ...cancelFixture, outcome: 'succeeded', respond: alreadyRefunded([
-    { id: 're_dashboard', status: 'succeeded', amount: 1750, currency: 'usd', payment_intent: 'pi_fixture' }]) });
-  const response = await h.post({ action: 'cancel_order', order_id: 'order-fixture' });
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, refunded: true, refund_status: 'succeeded', amount_cents: 1750 });
-  const recorded = h.calls.find(c => c.name === 'record_order_refund').args;
-  assert.equal(recorded.p_refund_id, 're_dashboard');
-  assert.equal(recorded.p_amount, 1750);
-});
-test('partial dashboard refunds are never recorded as a full refund, and the cause is logged', async () => {
-  const logs = [];
-  const h = harness({ ...cancelFixture, logs, respond: alreadyRefunded([
-    { id: 're_a', status: 'succeeded', amount: 1000 }, { id: 're_b', status: 'succeeded', amount: 750 }]) });
-  assert.equal((await h.post({ action: 'cancel_order', order_id: 'order-fixture' })).status, 502);
-  assert.ok(!h.calls.some(c => c.name === 'record_order_refund'));
-  assert.match(logs.join('\n'), /not as one full refund/);
-});
-test('the student is told the refund result once, and only when it changes', async () => {
-  const refund = { id: 're_fixture', status: 'succeeded', amount: 1750, currency: 'usd', payment_intent: 'pi_fixture' };
-  const changed = harness({ ...cancelFixture, refund, outcome: 'succeeded' });
-  await changed.post({ action: 'cancel_order', order_id: 'order-fixture' });
-  assert.equal(notifies(changed).length, 1);
-  assert.equal(JSON.parse(notifies(changed)[0].opts.body).new_status, 'refund_succeeded');
-  const repeat = harness({ ...cancelFixture, refund, outcome: null });
-  await repeat.post({ action: 'cancel_order', order_id: 'order-fixture' });
-  assert.equal(notifies(repeat).length, 0);
-});
-test('a failed student message never turns a completed refund into an error', async () => {
-  const logs = [];
-  const refund = { id: 're_fixture', status: 'succeeded', amount: 1750, currency: 'usd', payment_intent: 'pi_fixture' };
-  const h = harness({ ...cancelFixture, logs, outcome: 'succeeded',
-    respond: (url) => String(url).includes('/functions/v1/notify') ? new Response('no', { status: 403 }) : Response.json(refund) });
-  const response = await h.post({ action: 'cancel_order', order_id: 'order-fixture' });
-  assert.equal(response.status, 200);
-  assert.equal((await response.json()).amount_cents, 1750);
-  assert.match(logs.join('\n'), /notify returned 403/);
-});
+// Refund outcomes are tested against a real database in refunds.db.mjs.
 test('payment failures log the real cause without returning it to the caller', async () => {
   const logs = [];
   const h = harness({ logs, rpcError: { message: 'private database detail' } });
@@ -195,11 +117,57 @@ test('payment failures log the real cause without returning it to the caller', a
   assert.match(logs.join('\n'), /private database detail/);
   assert.doesNotMatch(await response.text(), /private database detail/);
 });
-test('pickup is one tap and the shared-device control exists', () => {
-  const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-  assert.doesNotMatch(read('vendor_app.html'), /p_pickup_code|prompt\("Enter the pickup code/);
-  assert.match(read('index.html'), /onclick="clearOrderAccess\(\)"/);
-  assert.match(read('index.html'), /async function clearOrderAccess\(/);
+// Runs named functions from a page with fake browser pieces.
+const page = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const fn = (html, name) => html.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`))[0];
+
+test('pickup is one tap: the vendor sends no code', async () => {
+  const sent = [];
+  const ctx = vm.createContext({ sb: { rpc: async (n, a) => (sent.push([n, a]), {}) }, loadOrders() {}, toast() {}, console });
+  await vm.runInContext(fn(page('vendor_app.html'), 'setOrder') + `setOrder('order-fixture','picked_up')`, ctx);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['vendor_transition_order', { p_order_id: 'order-fixture', p_status: 'picked_up', p_eta_minutes: null }]]);
+});
+function clearing({ removed = true, offline = false } = {}) {
+  const store = new Map([['bb_device_key', 'fixture'], ['bb_name', 'Fixture'], ['other', 'kept']]), seen = { reloads: 0, unsubscribed: 0, alerts: [], atFetch: null };
+  const sub = { toJSON: () => ({}), unsubscribe: async () => { seen.unsubscribed++; } };
+  const ctx = vm.createContext({
+    clearingAccess: false, deviceKey: 'fixture', SUBSCRIBE_URL: '', state: { orders: [] }, AbortSignal, console: { error() {} },
+    confirm: () => true, alert: (m) => seen.alerts.push(m), location: { reload: () => seen.reloads++ },
+    localStorage: { removeItem: (k) => store.delete(k) },
+    navigator: { serviceWorker: { getRegistration: async () => ({ pushManager: { getSubscription: async () => sub } }) } },
+    fetch: async () => { seen.atFetch = [...store.keys()]; if (offline) throw new Error('offline'); return Response.json({ ok: true, removed }); },
+  });
+  return vm.runInContext(fn(page('index.html'), 'clearOrderAccess') + 'clearOrderAccess()', ctx).then(() => ({ ...seen, left: [...store.keys()] }));
+}
+test('clearing access removes the key first, even when alerts cannot be removed', async () => {
+  const ok = await clearing(), offline = await clearing({ offline: true });
+  assert.deepEqual([ok.atFetch, ok.left, ok.unsubscribed, ok.reloads, ok.alerts.length], [['other'], ['other'], 1, 1, 0]);
+  assert.deepEqual([offline.left, offline.unsubscribed, offline.reloads, offline.alerts.length], [['other'], 0, 1, 1]);
+});
+test('clearing access keeps a truck alert subscription in the same browser', async () => {
+  assert.equal((await clearing({ removed: false })).unsubscribed, 0);
+});
+test('other tabs start again when the device key is cleared, the clearing tab does not', () => {
+  const listener = page('index.html').match(/window\.addEventListener\("storage"[\s\S]*?\n}\);\n/)[0];
+  for (const [event, clearingAccess, expected] of [[{ key: 'bb_device_key', newValue: null }, false, 1], [{ key: null, newValue: null }, false, 1],
+    [{ key: 'bb_name', newValue: null }, false, 0], [{ key: 'bb_device_key', newValue: 'fixture' }, false, 0], [{ key: 'bb_device_key', newValue: 'new' }, true, 0]]) {
+    let reloads = 0, handler;
+    vm.runInContext(listener, vm.createContext({ clearingAccess, deviceKey: 'fixture', location: { reload: () => reloads++ }, window: { addEventListener: (_, f) => { handler = f; } } }));
+    handler(event);
+    assert.equal(reloads, expected, JSON.stringify([event, clearingAccess]));
+  }
+});
+test('a failed refresh keeps the last orders and says so, in both apps', async () => {
+  const kept = [{ id: 'order-fixture', status: 'placed' }];
+  const query = new Proxy({}, { get: (_, k) => k === 'then' ? (r) => r({ data: null, error: { message: 'outage' } }) : () => query });
+  for (const [file, extra] of [['vendor_app.html', { sb: { from: () => query }, ORDER_COLS: '' }],
+    ['index.html', { api: async () => { throw new Error('outage'); }, notifyOrderChanges() {}, deviceKey: 'fixture' }]]) {
+    let renders = 0;
+    const state = { screen: 'orders', vendor: { id: 'vendor-fixture' }, orders: kept };
+    const ctx = vm.createContext({ state, render: () => renders++, console: { error() {} }, $: () => ({}), ...extra });
+    await vm.runInContext(fn(page(file), 'loadOrders') + 'loadOrders()', ctx);
+    assert.deepEqual([state.orders, state.ordersStale, renders], [kept, true, 1], file);
+  }
 });
 
 test('all inline browser scripts still parse and vendor screens remain defined', () => {
@@ -212,4 +180,55 @@ test('all inline browser scripts still parse and vendor screens remain defined',
       assert.match(html, /vendor_transition_order/);
     }
   }
+});
+
+// Minimal in-memory database for the notify function.
+function notifyHarness(rows, failOn) {
+  let handler; const logs = [];
+  const from = (table) => {
+    let kind = 'select', row; const tests = [];
+    const run = () => {
+      if (failOn === table) return { data: null, error: { message: 'outage' } };
+      const hit = (r) => tests.every((f) => f(r));
+      const found = (rows[table] ?? []).filter(hit);
+      if (kind === 'delete') rows[table] = rows[table].filter((r) => !hit(r));
+      if (kind === 'insert') rows[table].push(row);
+      return { data: found, error: null };
+    };
+    const q = { select: () => q, delete: () => (kind = 'delete', q), insert: (r) => (kind = 'insert', row = r, q),
+      eq: (k, v) => (tests.push((r) => (k === 'endpoint' ? r.subscription.endpoint : r[k]) === v), q),
+      is: (k) => (tests.push((r) => r[k] == null), q), not: (k) => (tests.push((r) => r[k] != null), q),
+      maybeSingle: () => { const r = run(); return Promise.resolve({ ...r, data: r.data?.[0] ?? null }); }, then: (f) => f(run()) };
+    return q;
+  };
+  const src = readFileSync(new URL('../supabase/functions/notify/index.ts', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '');
+  vm.runInContext(stripTypeScriptTypes(src, { mode: 'strip' }), vm.createContext({
+    createClient: () => ({ from }), webpush: { setVapidDetails() {} }, Request, Response, URL, URLSearchParams, TextEncoder, btoa, crypto: webcrypto,
+    console: { log() {}, info() {}, warn() {}, error: (...a) => logs.push(a.join(' ')) }, fetch: async () => { throw new Error('no network'); },
+    Deno: { env: { get: (n) => n === 'NOTIFY_SECRET' ? 'fixture-notify' : undefined }, serve: (f) => { handler = f; } } }));
+  const post = async (path, body) => { const r = await handler(new Request('https://example.test/notify' + path, { method: 'POST',
+    headers: { 'x-notify-secret': 'fixture-notify' }, body: JSON.stringify(body) })); return { status: r.status, ...(await r.json()) }; };
+  return { post, logs };
+}
+test('a student cannot take over or remove a truck alert subscription', async () => {
+  const subscription = { endpoint: 'https://push.example/shared' }, device_key = 'fixture-device-key';
+  const rows = { push_subscriptions: [{ id: 1, vendor_id: 'vendor-fixture', subscription }] };
+  const h = notifyHarness(rows);
+  assert.equal((await h.post('/subscribe', { device_key, subscription })).subscribed, false);
+  assert.equal((await h.post('/subscribe', { device_key, subscription, unsubscribe: true })).removed, false);
+  assert.deepEqual(rows.push_subscriptions.map((r) => r.vendor_id), ['vendor-fixture']);
+  rows.push_subscriptions = [];
+  assert.equal((await h.post('/subscribe', { device_key, subscription })).subscribed, true);
+  assert.equal((await h.post('/subscribe', { device_key, subscription, unsubscribe: true })).removed, true);
+  assert.equal(rows.push_subscriptions.length, 0);
+});
+test('a failed lookup is an error, not "never paid"', async () => {
+  const h = notifyHarness({}, 'orders');
+  assert.equal((await h.post('', { event: 'status_change', order_id: 'order-fixture', new_status: 'cancelled' })).status, 500);
+  assert.match(h.logs.join(' '), /lookup failed/);
+});
+test('the cancellation message does not claim a refund has started', () => {
+  const src = page('supabase/functions/notify/index.ts');
+  assert.match(src, /order was cancelled\. Your refund isn't confirmed yet/);
+  assert.doesNotMatch(src, /We've started your full refund/);
 });

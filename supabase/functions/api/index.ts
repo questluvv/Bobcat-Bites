@@ -111,7 +111,8 @@ Deno.serve(async (req: Request) => {
     if (action === "my_orders") {
       const { device_key } = body;
       if (typeof device_key !== "string" || device_key.length < 16) return json({ error: "Missing/short device_key" }, 400);
-      const { data: student } = await db.from("students").select("id").eq("device_key", device_key).maybeSingle();
+      const { data: student, error: studentError } = await db.from("students").select("id").eq("device_key", device_key).maybeSingle();
+      if (studentError) throw studentError; // An outage must not look like "no orders".
       if (!student) return json({ ok: true, orders: [] });
       const { data: orders, error } = await db.from("orders")
         .select("id,status,refund_status,eta_minutes,confirmed_at,ready_at,picked_up_at,cancelled_at,pickup_code,total_cents,created_at,vendors(name,default_location),order_items(item_name_snapshot,quantity,unit_price_cents)")

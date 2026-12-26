@@ -59,7 +59,13 @@ do $$ declare oid uuid := '40000000-0000-0000-0000-000000000002'; begin
   if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','succeeded','evt_refund') is not null then raise exception 'Repeat event reported'; end if;
   if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','succeeded') is not null then raise exception 'Repeat success reported'; end if;
   if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','pending') is not null then raise exception 'Rewind reported'; end if;
+  -- A bank can send a successful refund back. That failure must stick.
+  if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','failed','evt_refund_failed') is distinct from 'failed' then raise exception 'Late failure not reported'; end if;
+  if public.record_order_refund(oid,'re_fixture','pi_second',1500,'usd','succeeded') is not null then raise exception 'Stale success reported'; end if;
+  if (select refund_status from public.orders where id=oid) <> 'failed' then raise exception 'Stale success undid a failure'; end if;
+  if public.record_order_refund(oid,'re_replacement','pi_second',1500,'usd','succeeded') is distinct from 'succeeded' then raise exception 'Replacement refund not recorded'; end if;
 end $$;
+select public.expect_error($q$select public.record_order_refund('40000000-0000-0000-0000-000000000002','re_replacement','pi_second',750,'usd','succeeded')$q$,'Refund needs reconciliation%');
 reset role;
 do $$ begin
   if not exists(select 1 from public.order_status_events where order_id='40000000-0000-0000-0000-000000000001' and note='ETA 10 min') then raise exception 'ETA missing from timeline'; end if;
