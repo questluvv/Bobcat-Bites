@@ -1,6 +1,7 @@
 # Stop double charges on checkout retries (2026-12-26, claude)
 
-Branch claude/checkout-retry, built on claude/order-safety-fixes at 99b4a06afc3e321e238e9fdc57400b4bbd605975.
+Branch claude/checkout-retry, started from claude/order-safety-fixes at
+99b4a06afc3e321e238e9fdc57400b4bbd605975 and now includes it up to 802fffa431a6ebf8a19352ad9e289c00d5fb8dcd.
 Not merged or deployed. No live database, Stripe or Supabase change. Merge only after claude/order-safety-fixes.
 
 ## The problem, reproduced
@@ -23,7 +24,8 @@ PostgreSQL, ten simultaneous 1800-cent taps returned ten different payment pages
 
 ## Verified
 - `npm test`: 25 pass, 0 fail.
-- `npm run test:db` on disposable local PostgreSQL 16.16 with a simulated Stripe: 17 pass, 0 fail.
+- `npm run test:db` on disposable local PostgreSQL 16.16 with a simulated Stripe: 41 pass, 0 fail
+  (17 for checkout, 24 for refunds).
 - All 12 migrations and tests/order-boundaries.sql pass in PGlite.
 - Stripe's error-handling docs: v1 keys are kept at least 24 hours, replay the first saved response, and refuse
   changed parameters. A 409 can mean the key is in use.

@@ -1009,7 +1009,7 @@ async function studentCancel(id) {
   if (!confirm("Cancel this order?\n\nA full refund will be requested. Check Orders for its actual status.")) return;
   try {
     const r = await stripeApi({ action: "student_cancel_order", device_key: deviceKey, order_id: id });
-    toast(r.refunded ? "Order cancelled - refund succeeded" : "Order cancelled - check refund status");
+    toast(r.refunded ? "Order cancelled - refund succeeded" : r.refund_status === "none" ? "Order cancelled - you were not charged" : "Order cancelled - check refund status");
   } catch (e) {
     toast(e.message, "error");
   }

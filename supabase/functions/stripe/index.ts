@@ -97,6 +97,35 @@ async function stripe(path: string, params?: Record<string, unknown>, method = "
 
 type RefundOrder = { id: string; status: string; payment_intent_id: string; total_cents: number };
 
+// A cancelled order with no payment saved may still have been paid. Ask Stripe about its
+// checkout session before deciding nothing is owed. Returns the payment, or null when
+// Stripe confirms there is none. Throws when it cannot tell; the order then stays
+// needs_review, which alerts the operator and is tried again by the scheduled check.
+async function findLostPayment(order: { id: string; total_cents: number; created_at: string; checkout_session_id: string | null }) {
+  let session;
+  if (order.checkout_session_id) {
+    session = await stripe("checkout/sessions/" + order.checkout_session_id, undefined, "GET");
+  } else {
+    // Older orders did not save their session, but the session names its order. It was
+    // created moments after the order.
+    const at = Math.floor(Date.parse(order.created_at) / 1000);
+    const list = await stripe(`checkout/sessions?limit=100&created[gte]=${at - 60}&created[lte]=${at + 600}`, undefined, "GET");
+    const mine = list.data.filter((s: any) => s.metadata?.order_id === order.id);
+    if (mine.length !== 1) throw new Error(`${mine.length} checkout sessions found; check Stripe by hand`);
+    session = mine[0];
+  }
+  // Close a page that could still be paid. If that fails it may have just been paid.
+  if (session.status === "open") session = await stripe("checkout/sessions/" + session.id + "/expire");
+  const paid = session.payment_status === "paid" && session.payment_intent;
+  if (!paid && session.status !== "expired") throw new Error("Payment is " + session.payment_status + " on a " + session.status + " session");
+  const { error } = await admin.rpc("resolve_order_payment", {
+    p_order_id: order.id, p_session_id: session.id, p_payment_intent: paid || null,
+    p_amount: session.amount_total ?? null, p_currency: session.currency ?? null,
+  });
+  if (error) throw error;
+  return paid ? paid as string : null;
+}
+
 // What Stripe says happened to this payment. Only one refund for the whole order counts
 // as "the refund"; partial or repeated refunds need a person. Newest comes first, and a
 // failed refund matters only when nothing replaced it.
@@ -413,8 +442,16 @@ Deno.serve(async (req) => {
       });
       if (claimError) console.error("[cancel] claim rejected for order", orderId, "-", claimError.message);
       if (claimError) return json({ error: "Order cannot be cancelled. Refresh to check its status." }, 409);
-      if (!order.payment_intent_id) return json({ ok: true, refunded: false, refund_status: order.refund_status });
       let refundStatus = order.refund_status;
+      if (!order.payment_intent_id && refundStatus === "needs_review") {
+        try {
+          order.payment_intent_id = await findLostPayment(order);
+          refundStatus = order.payment_intent_id ? "pending" : "none";
+        } catch (e) {
+          console.error("[refund] payment unknown for cancelled order", order.id, "-", (e as Error)?.message ?? e);
+        }
+      }
+      if (!order.payment_intent_id) return json({ ok: true, refunded: false, refund_status: refundStatus, amount_cents: 0 });
       try {
         // Only a pending refund may be created. The other states just look again.
         if (refundStatus !== "succeeded") refundStatus = await settleRefund(order, { create: refundStatus === "pending" });
@@ -430,7 +467,7 @@ Deno.serve(async (req) => {
     if (action === "recover_refunds") {
       const secret = Deno.env.get("NOTIFY_SECRET");
       if (!secret || req.headers.get("x-notify-secret") !== secret) return json({ error: "forbidden" }, 403);
-      const cols = "id,status,payment_intent_id,total_cents,refund_status";
+      const cols = "id,status,payment_intent_id,total_cents,refund_status,created_at,checkout_session_id";
       // Ten minutes leaves the original cancel request time to finish by itself.
       const { data: stalled, error } = await admin.from("orders").select(cols).eq("status", "cancelled")
         .eq("refund_status", "pending").lt("updated_at", new Date(Date.now() - 600000).toISOString()).order("updated_at").limit(20);
@@ -438,16 +475,24 @@ Deno.serve(async (req) => {
       const { data: unchecked, error: uncheckedError } = await admin.from("orders").select(cols).eq("status", "cancelled")
         .eq("refund_status", "succeeded").eq("refund_reversal_status", "unchecked").order("updated_at").limit(20);
       if (uncheckedError) throw uncheckedError;
+      const { data: unknown, error: unknownError } = await admin.from("orders").select(cols).eq("status", "cancelled")
+        .eq("refund_status", "needs_review").is("payment_intent_id", null).order("updated_at").limit(20);
+      if (unknownError) throw unknownError;
       let failed = 0;
-      for (const o of [...stalled, ...unchecked]) {
+      for (const o of [...stalled, ...unchecked, ...unknown]) {
         try {
+          if (!o.payment_intent_id) {
+            o.payment_intent_id = await findLostPayment(o);
+            if (!o.payment_intent_id) continue;
+            o.refund_status = "pending";
+          }
           await settleRefund(o, { create: o.refund_status === "pending" });
         } catch (e) {
           failed++; // One bad order must not stop the rest; the next run retries it.
           console.error("[refund] recovery failed for order", o.id, "-", (e as Error)?.message ?? e);
         }
       }
-      return json({ ok: true, checked: stalled.length + unchecked.length, failed });
+      return json({ ok: true, checked: stalled.length + unchecked.length + unknown.length, failed });
     }
 
     // ---- student: paid checkout ----

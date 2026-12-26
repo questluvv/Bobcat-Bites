@@ -90,6 +90,10 @@ async function fakeFetch(url, opts = {}) {
       await world.afterList?.();
       return reply({ data });
     }
+    if (path === 'checkout/sessions') {
+      const from = Number(u.searchParams.get('created[gte]')), to = Number(u.searchParams.get('created[lte]'));
+      return reply({ data: [...world.sessions.values()].filter((s) => s.created >= from && s.created <= to), has_more: false });
+    }
     if (path.startsWith('refunds/')) return reply([...world.payments.values()].flatMap((p) => p.refunds).find((r) => r.id === path.split('/')[1]));
     if (path.startsWith('payment_intents/')) {
       const p = world.payments.get(path.split('/')[1]);
@@ -124,7 +128,7 @@ async function fakeFetch(url, opts = {}) {
     assert.equal(path, 'checkout/sessions');
     let amount = 0;
     for (let i = 0; f.has(`line_items[${i}][quantity]`); i++) amount += f.get(`line_items[${i}][quantity]`) * f.get(`line_items[${i}][price_data][unit_amount]`);
-    const s = { id: 'cs_' + randomUUID(), status: 'open', payment_status: 'unpaid', currency: 'usd', amount_total: amount,
+    const s = { id: 'cs_' + randomUUID(), created: Math.floor(Date.now() / 1000), status: 'open', payment_status: 'unpaid', currency: 'usd', amount_total: amount,
       fee: Number(f.get('payment_intent_data[application_fee_amount]')), metadata: { order_id: f.get('metadata[order_id]') } };
     s.url = 'https://checkout.example/' + s.id;
     world.sessions.set(s.id, s); entry.result = s;

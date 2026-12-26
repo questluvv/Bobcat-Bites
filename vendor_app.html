@@ -569,7 +569,7 @@ async function cancelOrder(id, started) {
   if (started && !confirm("Cancel this order and request a full refund?")) return;
   try {
     const r = await stripeApi({ action: "cancel_order", order_id: id });
-    toast(r.refunded ? "Order cancelled - refund succeeded" : "Order cancelled - check refund status in Orders");
+    toast(r.refunded ? "Order cancelled - refund succeeded" : r.refund_status === "none" ? "Order cancelled - nothing was charged" : "Order cancelled - check refund status in Orders");
   } catch (e) {
     console.error("[orders] cancel failed for", id, "-", e?.message ?? e);
     toast("Could not complete cancellation. Refresh and check the order before retrying.", "error");
