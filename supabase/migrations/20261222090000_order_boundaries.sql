@@ -84,6 +84,16 @@ begin
   select * into o from public.orders where id = p_order_id for update;
   if not found then raise exception 'Unknown order'; end if;
   if exists(select 1 from public.payment_webhook_events where event_id = p_event_id) then return; end if;
+  if o.status = 'cancelled' and o.checkout_session_id is null and o.payment_intent_id is null then
+    -- An old order that never saved its session. If this says paid, someone is owed
+    -- money: needs_review makes the refund check look the payment up in Stripe.
+    -- refund_status is added by the next migration.
+    if p_payment_status = 'paid' then
+      update public.orders set refund_status = 'needs_review', recovery_next_at = now(), updated_at = now() where id = o.id;
+    end if;
+    insert into public.payment_webhook_events(event_id,order_id,event_type) values(p_event_id,o.id,p_event_type);
+    return;
+  end if;
   if o.checkout_session_id is null or o.checkout_session_id <> p_session_id then
     raise exception 'Checkout session needs reconciliation';
   end if;
@@ -97,7 +107,7 @@ begin
     elsif o.status = 'cancelled' and o.payment_intent_id is null then
       -- Paid after it was cancelled. Keep the payment and owe the money back; the
       -- scheduled check sends it. refund_status is added by the next migration.
-      update public.orders set payment_intent_id = p_payment_intent, refund_status = 'pending', updated_at = now() where id = o.id;
+      update public.orders set payment_intent_id = p_payment_intent, refund_status = 'pending', recovery_next_at = now(), updated_at = now() where id = o.id;
     elsif o.payment_intent_id is distinct from p_payment_intent then
       raise exception 'Paid order needs reconciliation';
     end if;

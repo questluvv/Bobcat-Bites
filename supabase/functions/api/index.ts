@@ -133,7 +133,11 @@ Deno.serve(async (req: Request) => {
           .select("id,name,description,contact_phone,contact_email,status,is_open,default_location,created_at")
           .order("created_at", { ascending: false });
         if (error) throw error;
-        return json({ ok: true, vendors });
+        // Shown here so a refund problem is seen even if no alert was delivered.
+        const { data: refund_problems, error: problemsError } = await db.from("refund_problems")
+          .select("order_id,problem,amount_cents,since").order("since").limit(200);
+        if (problemsError) console.error("[admin] refund problems failed to load:", problemsError.message);
+        return json({ ok: true, vendors, refund_problems: problemsError ? null : refund_problems });
       }
 
       const { vendor_id, status } = body;

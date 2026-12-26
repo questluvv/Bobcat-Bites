@@ -2,7 +2,7 @@
 // simulated Stripe. See db-harness.mjs.
 import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { addItem, checkout, db, orders, pool, reset, sleep, sql, studentPays, webhook, world } from './db-harness.mjs';
 
 after(() => pool.end());
@@ -56,6 +56,50 @@ test('second tab after payment is told it is paid, before and after the webhook'
   assert.equal(rest.length, 0);
   assert.equal(o.status, 'placed'); assert.equal(o.total_cents, 1800); assert.equal(o.payment_intent_id, s.payment_intent);
   assert.deepEqual(payable(), []);
+});
+test('B1: two tabs with their own keys share one session; after payment both are told it is paid', async () => {
+  const a = await pay({ checkout_key: K }), b = await pay({ checkout_key: K2 });
+  assert.equal(b.url, a.url);
+  const s = studentPays(a.url);
+  for (const when of ['before', 'after']) {
+    for (const key of [K2, K]) {
+      const r = await pay({ checkout_key: key });
+      assert.deepEqual([r.status, r.code], [409, 'already_paid'], `${key} ${when} the webhook`);
+    }
+    if (when === 'before') assert.equal(await webhook('checkout.session.completed', s), 200);
+  }
+  assert.equal([...world.payments.values()].reduce((sum, p) => sum + p.amount, 0), 1800);
+  assert.equal(world.sessions.size, 1); assert.deepEqual(payable(), []);
+  assert.deepEqual((await orders()).map((o) => [o.status, o.total_cents]), [['placed', 1800]]);
+});
+test('B2: server died before saving the session, then the cart changed: only 1250 is payable', async () => {
+  const a = await pay({ checkout_key: K });
+  await sql('update orders set checkout_session_id=null where id=$1', [a.order_id]);
+  const b = await pay({ checkout_key: K, items: [{ menu_item_id: burger, quantity: 1 }] });
+  assert.equal(b.status, 200); assert.notEqual(b.url, a.url);
+  assert.deepEqual(payable(), [1250]);
+  assert.deepEqual([...world.sessions.values()].map((s) => [s.amount_total, s.status]), [[1800, 'expired'], [1250, 'open']]);
+});
+test('B2: Stripe made the session but answered with an error: it is found, not doubled', async () => {
+  world.errorAfterCreate = true;
+  const a = await pay({ checkout_key: K });
+  assert.equal(a.status, 200);
+  assert.deepEqual(payable(), [1800]); assert.equal(world.sessions.size, 1);
+  world.errorAfterCreate = true; world.morePages = true;
+  const b = await pay({ checkout_key: K, items: [{ menu_item_id: burger, quantity: 1 }] });
+  assert.equal(b.status, 400, 'an incomplete search decides nothing');
+  assert.deepEqual((await live()).map((o) => o.total_cents), [1250], 'the unsure order is kept, so nothing new can open');
+  world.morePages = false;
+  assert.equal((await pay({ checkout_key: K })).status, 200);
+  assert.deepEqual(payable(), [1800]);
+});
+test('B5: an order whose session never reached Stripe is replaced on the next tap', async () => {
+  const a = await pay({ checkout_key: K });
+  world.sessions.clear(); world.keys.clear();
+  await sql(`update orders set checkout_session_id=null, created_at = now() - interval '10 minutes' where id=$1`, [a.order_id]);
+  assert.equal((await pay({ checkout_key: K })).status, 200);
+  assert.deepEqual(payable(), [1800]);
+  assert.deepEqual((await orders()).map((o) => o.status), ['cancelled', 'pending_payment']);
 });
 test('a deliberate second identical order works, even while the first webhook is late', async () => {
   const first = studentPays((await pay({ checkout_key: K })).url);
@@ -113,7 +157,7 @@ test('the database itself refuses a second open checkout', async () => {
 test('parallel claims on separate connections: one new, the rest reuse it', async () => {
   const [{ id }] = await sql(`insert into students(device_key) values($1) returning id`, [world.device]);
   const rs = await Promise.all(Array.from({ length: 15 }, () => db.rpc('claim_checkout', { p_student_id: id, p_vendor_id: world.vendor, p_checkout_key: K,
-    p_fingerprint: createHash('sha256').update('x').digest('hex'), p_total_cents: 1250, p_pickup_code: '1234',
+    p_params: '{}', p_total_cents: 1250, p_pickup_code: '1234',
     p_lines: [{ menu_item_id: burger, item_name_snapshot: 'Burger', unit_price_cents: 1250, quantity: 1 }] })));
   assert.deepEqual(rs.map((r) => r.data.outcome).sort(), [...Array(14).fill('existing'), 'new']);
   assert.equal((await orders()).length, 1);
@@ -134,11 +178,12 @@ test('a second tap during a very slow first one keeps the order and its one sess
   assert.deepEqual((await live()).map((o) => o.total_cents), [1800]);
   assert.deepEqual(payable(), [1800]);
 });
-test('a cart replaced while its session is still opening is never sent to payment', async () => {
+test('a cart replaced while its session is still opening leaves only the new one payable', async () => {
   world.latency = 600;
   const first = pay({ checkout_key: K }); await sleep(250);
   const second = pay({ checkout_key: K, items: [{ menu_item_id: burger, quantity: 1 }] });
-  assert.equal((await first).status, 409); assert.equal((await second).status, 200);
+  // The first tap may still get its address, but that page is already closed.
+  assert.ok([200, 409].includes((await first).status)); assert.equal((await second).status, 200);
   assert.deepEqual(payable(), [1250]);
 });
 test('browsers cannot call claim_checkout directly', async () => {
@@ -146,6 +191,7 @@ test('browsers cannot call claim_checkout directly', async () => {
     const c = await pool.connect();
     try {
       await c.query(`set role ${role}`);
+      await assert.rejects(c.query('select * from checkout_keys'), /permission denied/);
       await assert.rejects(c.query(`select claim_checkout(gen_random_uuid(),gen_random_uuid(),null,'x',1,'1','[]')`), /permission denied/);
     } finally { await c.query('reset role'); c.release(); }
   }

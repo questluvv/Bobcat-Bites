@@ -10,6 +10,9 @@ $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 grant usage on schema auth to anon, authenticated, service_role;
 -- Replace external notification transport with a no-network fixture.
 create schema net;
-create function net.http_post(url text, headers jsonb, body jsonb) returns bigint language sql as $$ select 1::bigint $$;
+-- Records each call, so tests can check where it really goes and what it carries.
+create table net.http_calls(id bigserial primary key, url text, headers jsonb, body jsonb);
+create function net.http_post(url text, headers jsonb, body jsonb) returns bigint language sql security definer as
+$$ insert into net.http_calls(url, headers, body) values(url, headers, body) returning id $$;
 grant usage on schema net to service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;

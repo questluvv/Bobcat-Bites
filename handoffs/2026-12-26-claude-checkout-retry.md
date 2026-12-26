@@ -1,7 +1,7 @@
 # Stop double charges on checkout retries (2026-12-26, claude)
 
 Branch claude/checkout-retry, started from claude/order-safety-fixes at
-99b4a06afc3e321e238e9fdc57400b4bbd605975 and now includes it up to 802fffa431a6ebf8a19352ad9e289c00d5fb8dcd.
+99b4a06afc3e321e238e9fdc57400b4bbd605975 and now includes it up to 8c7ac072680cc6b3810bed079b35d5d543e03a2f.
 Not merged or deployed. No live database, Stripe or Supabase change. Merge only after claude/order-safety-fixes.
 
 ## The problem, reproduced
@@ -22,10 +22,33 @@ PostgreSQL, ten simultaneous 1800-cent taps returned ten different payment pages
   leftover old tab can start a second order after the first is paid.
 - Two different devices are two students to the server, so they are not linked.
 
+## Second review (Codex on 0309751)
+- B1: a new `checkout_keys` table ties every key that was handed a payment page to that order. K1 and K2 share one
+  1800-cent session, it is paid, and both are told `already_paid`: 1800 cents charged, one session ever made.
+- B2: the order keeps the exact request sent to Stripe. An order with no saved session repeats that request first, gets
+  the same session back and closes it before a changed cart opens another. If Stripe answered with an error, the
+  session is searched for by order. If the search is not certain, nothing new is opened.
+- B3: the return address from Stripe no longer clears the checkout key. The key is cleared when the server lists that
+  checkout's own order as no longer waiting for payment, and only if it is still the same key.
+- B4: the saved device key is read again right before checkout. If it changed, the page reloads instead.
+- B5: an order whose request never reached Stripe and is now too old to open is replaced on the same tap.
+
+Known limits, left on purpose:
+- While Stripe cannot be reached, or an errored order cannot be searched with certainty (over 100 sessions on the
+  platform in those 11 minutes), that student cannot check out at that truck. This is deliberate: waiting is safer than
+  a second payable page.
+- If tab 1's cart was replaced by tab 2's different cart and tab 2 paid, tab 1 can still buy its own cart.
+- A request that is still running when its cart is replaced may return a payment page that is already closed.
+- Pages cached before this change send no key, as described above.
+
+## Run the tests
+The same commands as in handoffs/2026-12-26-claude-refund-review-fixes.md, on this branch. They run both suites.
+
 ## Verified
-- `npm test`: 25 pass, 0 fail.
-- `npm run test:db` on disposable local PostgreSQL 16.16 with a simulated Stripe: 41 pass, 0 fail
-  (17 for checkout, 24 for refunds).
+- `npm test`: 30 pass, 0 fail.
+- `npm run test:db` on disposable local PostgreSQL 16.16 with a simulated Stripe: 54 pass, 0 fail
+  (21 for checkout, 33 for refunds). The four new checkout tests and the two browser tests for B3 and B4 failed on the
+  code before this round.
 - All 12 migrations and tests/order-boundaries.sql pass in PGlite.
 - Stripe's error-handling docs: v1 keys are kept at least 24 hours, replay the first saved response, and refuse
   changed parameters. A 409 can mean the key is in use.

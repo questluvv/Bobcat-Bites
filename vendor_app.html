@@ -126,14 +126,22 @@ function toast(msg, kind) {
   toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
 }
 
+// Nothing one truck loaded may be shown to the next person who signs in here.
+function setUser(user) {
+  if (user?.id !== state.user?.id) {
+    Object.assign(state, { vendor: null, orders: [], refunds: [], menu: [], ordersStale: false, refundsStale: false });
+    loadedOnce = false;
+  }
+  state.user = user || null;
+}
 async function init() {
   const { data: { session } } = await sb.auth.getSession();
-  state.user = session?.user || null;
+  setUser(session?.user);
   if (state.user) await loadVendor();
   render();
 }
 sb.auth.onAuthStateChange((event, session) => {
-  state.user = session?.user || null;
+  setUser(session?.user);
   // PASSWORD_RECOVERY arrives with a valid session attached. Fall through to the
   // normal "logged in" path and the owner lands in the app with their password
   // unchanged, which is the one outcome a reset flow must never produce.
@@ -291,7 +299,7 @@ async function login() {
     }
   });
 }
-async function logout() { clearInterval(state.pollTimer); await sb.auth.signOut(); state.vendor = null; render(); }
+async function logout() { clearInterval(state.pollTimer); await sb.auth.signOut(); setUser(null); render(); }
 
 // ---------- push notifications ----------
 const VAPID_PUBLIC = "BAJli-voLzABRywn6y_WlUpqNNbEqIHNyKe3BhSCUlujUGtrbcwXmVF_MDDENpGgosF9GSF3FoHciNPv9qMIq5M";
@@ -525,6 +533,8 @@ async function deleteItem(id) { if (!confirm("Delete this item?")) return; const
 // ---------- orders ----------
 const ORDER_COLS = "id,status,refund_status,eta_minutes,pickup_code,total_cents,created_at,confirmed_at,payment_intent_id,students(full_name,phone),order_items(item_name_snapshot,quantity,notes)";
 async function loadOrders() {
+  const vendorId = state.vendor?.id;
+  if (!vendorId) return;
   const { data, error: loadError } = await sb.from("orders")
     // payment_intent_id is read so cancelOrder can refuse to "cancel" a paid
     // order without refunding it. Its presence is the only local evidence that
@@ -533,6 +543,7 @@ async function loadOrders() {
     .eq("vendor_id", state.vendor.id)
     .in("status", ["placed", "confirmed", "ready"])
     .order("created_at");
+  if (state.vendor?.id !== vendorId) return; // Signed out or switched while loading.
   if (loadError) {
     // An outage must never look like an empty kitchen. Keep the last good queue.
     console.error("[orders] refresh failed:", loadError.message);
@@ -546,6 +557,8 @@ async function loadOrders() {
   const { data: refunds, error: refundError } = await sb.from("orders").select(ORDER_COLS)
     .eq("vendor_id", state.vendor.id).eq("status", "cancelled").in("refund_status", ["pending", "failed", "needs_review"])
     .gt("created_at", new Date(Date.now() - 30 * 86400000).toISOString()).order("created_at", { ascending: false }).limit(20);
+  if (state.vendor?.id !== vendorId) return;
+  state.refundsStale = !!refundError;
   if (refundError) console.error("[orders] refund list failed:", refundError.message);
   else state.refunds = refunds;
   const n = state.orders.filter((o) => o.status === "placed").length;
@@ -707,6 +720,7 @@ function render() {
             </div>
           </div>`).join("") : `<div class="empty">Nothing here</div>`);
       }).join("") +
+      (state.refundsStale ? `<div class="banner">Couldn't refresh the refund list. It may be out of date or incomplete.</div>` : "") +
       (state.refunds?.length ? `<h2>Refunds not finished</h2>` + state.refunds.map((o) => `
           <div class="card">
             <div class="row"><h3>${esc(o.students?.full_name || "Student")} · ${money(o.total_cents)}</h3></div>

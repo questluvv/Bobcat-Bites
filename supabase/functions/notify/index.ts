@@ -277,7 +277,7 @@ Deno.serve(async (req: Request) => {
     const { customer_phone, message, admin_device_keys } = payload as {
       customer_phone?: string; message?: string; admin_device_keys?: string[];
     };
-    if (!message) return json({ ok: true, sent: 0, error: "missing message" });
+    if (!message) return json({ ok: false, sent: 0, error: "missing message" }, 400);
 
     const result: Record<string, unknown> = { ok: true };
 
@@ -285,10 +285,11 @@ Deno.serve(async (req: Request) => {
     try {
       const keys = Array.isArray(admin_device_keys) ? admin_device_keys.filter(Boolean) : [];
       if (keys.length) {
-        const { data: subs } = await db.from("push_subscriptions").select("id,subscription").in("device_key", keys);
+        const { data: subs, error } = await db.from("push_subscriptions").select("id,subscription").in("device_key", keys);
+        if (error) throw new Error(error.message);
         if (subs?.length) {
           const r = await pushToSubscriptions(subs, {
-            title: "⚠️ Bobcat Bites: stuck payment",
+            title: "⚠️ Bobcat Bites: payment problem",
             body: message,
             tag: "bb-admin-alert",
             url: "./index.html",
@@ -325,6 +326,8 @@ Deno.serve(async (req: Request) => {
     }
 
     console.log("[admin_alert]", JSON.stringify(result), "|", message);
+    // Say so when nobody was reached, so the caller can tell and try again.
+    if (!result.push_sent && !result.sms_queued) return json({ ...result, ok: false, error: "Alert was not delivered" }, 502);
     return json(result);
   }
 

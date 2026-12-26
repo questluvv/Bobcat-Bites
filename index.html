@@ -328,7 +328,7 @@ const sb = supabase.createClient(SUPABASE_URL, KEY);
 // Device identity (no login needed for v0)
 let deviceKey = localStorage.getItem("bb_device_key");
 if (!deviceKey) { deviceKey = crypto.randomUUID() + "-" + Math.random().toString(36).slice(2, 10); localStorage.setItem("bb_device_key", deviceKey); }
-// Names one checkout. Shared by every tab until it is paid, so the server can tell
+// Names one checkout. Shared by every tab until the server says it is paid, so the server can tell
 // a retry from a second order. The server enforces this; the key only helps it.
 function checkoutKey() {
   let k = localStorage.getItem("bb_checkout_key");
@@ -968,6 +968,8 @@ function renderSheet() {
 }
 
 async function placeOrder() {
+  // Another tab may have cleared or replaced this device's key since this page loaded.
+  if (localStorage.getItem("bb_device_key") !== deviceKey) return location.reload();
   if (!isOrderable(state.truck)) { toast("This truck isn't accepting orders right now.", "error"); go("trucks"); return; }
   if (!$("s_name").value.trim()) { toast("Enter your name so the truck knows who to make it for.", "error"); $("s_name").focus(); return; }
   const btn = $("placeBtn"); btn.disabled = true; btn.textContent = "Placing…";
@@ -987,6 +989,7 @@ async function placeOrder() {
   // a plain refusal instead of a free order.
   try {
     const res = await stripeApi({ action: "create_checkout", ...details });
+    localStorage.setItem("bb_checkout_order", details.checkout_key + " " + res.order_id); // See loadOrders.
     location.href = res.url; // off to Stripe Checkout; webhook flips the order to "placed"
   } catch (e) {
     if (e.code === "already_paid") {
@@ -1023,11 +1026,17 @@ async function clearOrderAccess() {
   if (!confirm(active
     ? "You still have an order in progress. If you clear access, you'll lose its pickup code and updates on this device. The order won't be cancelled.\n\nClear anyway?"
     : "Remove your orders and name from this device? You won't be able to see these orders here again.")) return;
-  // Access goes first, so nothing below can leave it behind.
+  // Access goes first, before anything that waits: saved, in memory and on screen.
   clearingAccess = true;
+  const oldKey = deviceKey;
+  deviceKey = null;
+  clearInterval(orderPollTimer);
+  state.orders = []; state.cart = [];
   localStorage.removeItem("bb_device_key");
   localStorage.removeItem("bb_name");
   localStorage.removeItem("bb_checkout_key");
+  localStorage.removeItem("bb_checkout_order");
+  render();
   try {
     const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
     const sub = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
@@ -1035,7 +1044,7 @@ async function clearOrderAccess() {
       const res = await fetch(SUBSCRIBE_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device_key: deviceKey, subscription: sub.toJSON(), unsubscribe: true }),
+        body: JSON.stringify({ device_key: oldKey, subscription: sub.toJSON(), unsubscribe: true }),
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) throw new Error("server returned " + res.status);
@@ -1050,9 +1059,18 @@ async function clearOrderAccess() {
 }
 
 async function loadOrders() {
+  const key = deviceKey;
   try {
-    const res = await api({ action: "my_orders", device_key: deviceKey });
+    const res = await api({ action: "my_orders", device_key: key });
+    if (key !== deviceKey) return; // Access was cleared while this was loading.
     const fresh = res.orders || [];
+    // Only the server's word that this checkout's order was paid makes the next cart a new
+    // order. The return address from Stripe proves nothing.
+    const [usedKey, usedFor] = (localStorage.getItem("bb_checkout_order") ?? "").split(" ");
+    if (usedFor && fresh.some((o) => o.id === usedFor && o.status !== "pending_payment")) {
+      if (localStorage.getItem("bb_checkout_key") === usedKey) localStorage.removeItem("bb_checkout_key");
+      localStorage.removeItem("bb_checkout_order");
+    }
     notifyOrderChanges(state.orders, fresh);
     state.orders = fresh;
     state.ordersStale = false;
@@ -1209,7 +1227,6 @@ function render() {
 // Coming back from Stripe Checkout?
 const backFromPay = new URLSearchParams(location.search);
 if (backFromPay.has("paid")) {
-  localStorage.removeItem("bb_checkout_key"); // The next cart is a new order.
   history.replaceState(null, "", location.pathname);
   go("orders");
   requestNotifyPermission();

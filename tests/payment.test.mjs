@@ -131,17 +131,19 @@ function clearing({ removed = true, offline = false } = {}) {
   const store = new Map([['bb_device_key', 'fixture'], ['bb_name', 'Fixture'], ['other', 'kept']]), seen = { reloads: 0, unsubscribed: 0, alerts: [], atFetch: null };
   const sub = { toJSON: () => ({}), unsubscribe: async () => { seen.unsubscribed++; } };
   const ctx = vm.createContext({
-    clearingAccess: false, deviceKey: 'fixture', SUBSCRIBE_URL: '', state: { orders: [] }, AbortSignal, console: { error() {} },
+    clearingAccess: false, deviceKey: 'fixture', orderPollTimer: 0, clearInterval() {}, SUBSCRIBE_URL: '', state: { orders: [{ id: 'order-fixture', status: 'placed' }], cart: [1] },
+    render: () => { seen.shown = ctx.state.orders.length; }, AbortSignal, console: { error() {} },
     confirm: () => true, alert: (m) => seen.alerts.push(m), location: { reload: () => seen.reloads++ },
     localStorage: { removeItem: (k) => store.delete(k) },
-    navigator: { serviceWorker: { getRegistration: async () => ({ pushManager: { getSubscription: async () => sub } }) } },
-    fetch: async () => { seen.atFetch = [...store.keys()]; if (offline) throw new Error('offline'); return Response.json({ ok: true, removed }); },
+    navigator: { serviceWorker: { getRegistration: async () => (seen.atFirstWait = [ctx.deviceKey, seen.shown], { pushManager: { getSubscription: async () => sub } }) } },
+    fetch: async (_, o) => { seen.atFetch = [...store.keys()]; seen.keys = [ctx.deviceKey, JSON.parse(o.body).device_key]; if (offline) throw new Error('offline'); return Response.json({ ok: true, removed }); },
   });
   return vm.runInContext(fn(page('index.html'), 'clearOrderAccess') + 'clearOrderAccess()', ctx).then(() => ({ ...seen, left: [...store.keys()] }));
 }
 test('clearing access removes the key first, even when alerts cannot be removed', async () => {
   const ok = await clearing(), offline = await clearing({ offline: true });
   assert.deepEqual([ok.atFetch, ok.left, ok.unsubscribed, ok.reloads, ok.alerts.length], [['other'], ['other'], 1, 1, 0]);
+  assert.deepEqual([ok.atFirstWait, ok.keys], [[null, 0], [null, 'fixture']]);
   assert.deepEqual([offline.left, offline.unsubscribed, offline.reloads, offline.alerts.length], [['other'], 0, 1, 1]);
 });
 test('clearing access keeps a truck alert subscription in the same browser', async () => {
@@ -185,7 +187,7 @@ test('all inline browser scripts still parse and vendor screens remain defined',
 test('every tab sends one shared checkout key; paying again needs a yes and a new key', async () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const fn = (name) => html.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`))[0];
-  const store = new Map();
+  const store = new Map([['bb_device_key', 'fixture-device-key']]);
   const tab = (respond, yes) => {
     const sent = [], went = [], location = {};
     const ctx = vm.createContext({
@@ -209,6 +211,29 @@ test('every tab sends one shared checkout key; paying again needs a yes and a ne
   assert.equal(again.sent[0], a.sent[0]);
   assert.notEqual(again.sent[1], a.sent[0]);
   assert.equal(again.location.href, 'https://checkout.example/b');
+  // The device key changed in another tab: start over instead of ordering as someone else.
+  const c = tab(() => ({ url: 'https://checkout.example/c' }));
+  let reloads = 0; c.location.reload = () => reloads++;
+  store.set('bb_device_key', 'another-device-key'); await c.tap();
+  assert.deepEqual([c.sent.length, reloads], [0, 1]);
+});
+test('only a payment the server confirms clears the checkout key, and only its own', async () => {
+  const html = page('index.html');
+  const store = new Map(), localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  let rows = [];
+  const ctx = vm.createContext({ localStorage, location: { search: '?paid=1', pathname: '/' }, history: { replaceState() {} }, URLSearchParams,
+    go() {}, toast() {}, requestNotifyPermission() {}, render() {}, notifyOrderChanges() {}, console, $: () => null,
+    deviceKey: 'fixture', state: { orders: [], screen: 'orders' }, api: async () => ({ orders: rows }) });
+  const saved = () => { store.clear(); store.set('bb_checkout_key', 'k1'); store.set('bb_checkout_order', 'k1 order-1'); };
+  saved();
+  vm.runInContext(html.match(/const backFromPay[\s\S]*?\n}\n(?=startOrderPolling)/)[0], ctx);
+  assert.equal(store.get('bb_checkout_key'), 'k1', 'the return address proves nothing');
+  vm.runInContext(fn(html, 'loadOrders'), ctx);
+  const load = async (...r) => { rows = r; await vm.runInContext('loadOrders()', ctx); return store.get('bb_checkout_key'); };
+  assert.equal(await load({ id: 'order-1', status: 'pending_payment' }, { id: 'order-0', status: 'placed' }), 'k1');
+  assert.equal(await load({ id: 'order-1', status: 'placed' }), undefined);
+  saved(); store.set('bb_checkout_key', 'k2');
+  assert.equal(await load({ id: 'order-1', status: 'placed' }), 'k2');
 });
 
 // Minimal in-memory database for the notify function.
@@ -255,6 +280,38 @@ test('a failed lookup is an error, not "never paid"', async () => {
   const h = notifyHarness({}, 'orders');
   assert.equal((await h.post('', { event: 'status_change', order_id: 'order-fixture', new_status: 'cancelled' })).status, 500);
   assert.match(h.logs.join(' '), /lookup failed/);
+});
+test('an admin alert that reaches nobody is reported as a failure', async () => {
+  const h = notifyHarness({ push_subscriptions: [] });
+  const r = await h.post('', { event: 'admin_alert', message: 'fixture', admin_device_keys: ['fixture-device-key'] });
+  assert.deepEqual([r.status, r.ok, r.push_sent], [502, false, 0]);
+});
+test('a different vendor signing in sees none of the last vendor data; a token refresh keeps it', () => {
+  const state = { user: { id: 'a' }, vendor: { id: 'v' }, orders: [1], refunds: [1], menu: [1] };
+  const ctx = vm.createContext({ state, loadedOnce: true });
+  vm.runInContext(fn(page('vendor_app.html'), 'setUser') + `setUser({ id: 'a' })`, ctx);
+  assert.equal(state.orders.length, 1);
+  vm.runInContext(`setUser({ id: 'b' })`, ctx);
+  assert.deepEqual([state.vendor, state.orders.length, state.refunds.length, state.menu.length, ctx.loadedOnce], [null, 0, 0, 0, false]);
+});
+test('a vendor refund list that fails to refresh says so, and late answers after logout are dropped', async () => {
+  let refundFails = true, logout = false;
+  const state = { screen: 'orders', vendor: { id: 'v' }, orders: [], refunds: [{ id: 'old' }] };
+  const query = (cancelled) => new Proxy({}, { get: (_, k) => k === 'then' ? (r) => { if (logout) state.vendor = null; r(cancelled && refundFails ? { data: null, error: { message: 'outage' } } : { data: [{ id: 'new', status: 'placed' }], error: null }); }
+    : (col, v) => query(cancelled || v === 'cancelled') });
+  const ctx = vm.createContext({ state, sb: { from: () => query(false) }, ORDER_COLS: '', render() {}, console: { error() {} }, $: () => ({}), Date });
+  const load = () => vm.runInContext('loadOrders()', ctx);
+  vm.runInContext(fn(page('vendor_app.html'), 'loadOrders'), ctx);
+  await load(); assert.deepEqual([state.refundsStale, state.refunds[0].id, state.orders[0].id], [true, 'old', 'new']);
+  refundFails = false; await load(); assert.deepEqual([state.refundsStale, state.refunds[0].id], [false, 'new']);
+  logout = true; state.orders = []; await load(); assert.equal(state.orders.length, 0);
+});
+test('the admin app shows refund problems, and never shows a failed load as none', () => {
+  const show = (refundProblems) => { const view = {};
+    vm.runInContext(fn(page('admin_app.html'), 'render') + 'render()', vm.createContext({ $: () => view, pin: '1', vendors: [], refundProblems, esc: String, Date })); return view.innerHTML; };
+  assert.match(show([{ order_id: 'order-fixture', problem: 'refund failed', amount_cents: 1750, since: '2026-12-26' }]), /refund failed.*\$17\.50/s);
+  assert.match(show(null), /Couldn't load refund problems/);
+  assert.doesNotMatch(show([]), /efund/);
 });
 test('the cancellation message does not claim a refund has started', () => {
   const src = page('supabase/functions/notify/index.ts');
