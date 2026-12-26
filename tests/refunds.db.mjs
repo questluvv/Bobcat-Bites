@@ -1,7 +1,7 @@
 // Refund recovery against real PostgreSQL and a simulated Stripe ledger. See db-harness.mjs.
 import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { addItem, call, checkout, dashboardRefund, db, orders, pool, reset, sql, studentPays, webhook, world } from './db-harness.mjs';
+import { addItem, call, checkout, dashboardRefund, db, orders, pool, reset, sql, studentPays, webhook, world, adminList } from './db-harness.mjs';
 
 after(() => pool.end());
 beforeEach(async () => {
@@ -356,6 +356,21 @@ test('unresolved problems stay listed after 30 days but stop sending alerts', as
   await sql(`update orders set updated_at = now() - interval '40 days' where id=$1`, [o.id]);
   await runSchedule();
   assert.deepEqual([await problems(o.id), alerts().length], [[['refund needs_review', 1750]], 0]);
+});
+test('500 old problems hide neither a new refund failure nor a stopped check', async () => {
+  const o = await paidOrder(); dashboardRefund(o.pi, { amount: 1000 }); await vendorCancel(o.id);
+  const [{ student_id }] = await sql('select student_id from orders where id=$1', [o.id]);
+  await sql(`insert into orders(student_id,vendor_id,status,total_cents,refund_status,payment_intent_id,updated_at)
+    select $1,$2,'cancelled',100,'failed','pi_old_'||gen_random_uuid(), now() - interval '40 days' from generate_series(1,500)`, [student_id, world.vendor]);
+  await runSchedule();
+  assert.equal(alerts().length, 1); assert.match(alerts()[0].message, /^1 refund.*\$17\.50/);
+  let list = await adminList();
+  assert.deepEqual([list.refund_problems[0].order_id, list.refund_problems.length, list.refund_problem_count], [o.id, 200, 501]);
+  // Even with 250 newer problems on top, a check that stopped is the first thing shown.
+  await sql(`update orders set updated_at = now() where id in (select id from orders where student_id=$1 and refund_status='failed' limit 250)`, [student_id]);
+  await sql(`update refund_check_config set last_ok_at = now() - interval '2 hours'`);
+  list = await adminList();
+  assert.deepEqual([list.refund_problems[0].problem, list.refund_problem_count], ['scheduled refund check is not completing', 502]);
 });
 test('browsers cannot read refund problems or run the check', async () => {
   for (const role of ['anon', 'authenticated']) {

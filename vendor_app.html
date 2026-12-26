@@ -199,7 +199,9 @@ async function loadVendor() {
   // Callers can reach here mid auth transition (recovery, sign-out races), where
   // dereferencing a null user takes the whole app down rather than showing a screen.
   if (!state.user) { state.vendor = null; return; }
-  const { data } = await sb.from("vendors").select("*").eq("owner_user_id", state.user.id).maybeSingle();
+  const userId = state.user.id;
+  const { data } = await sb.from("vendors").select("*").eq("owner_user_id", userId).maybeSingle();
+  if (state.user?.id !== userId) return; // Signed out or switched while loading.
   state.vendor = data || null;
 }
 
@@ -512,7 +514,10 @@ async function startBreak(min) {
 
 // ---------- menu ----------
 async function loadMenu() {
-  const { data, error } = await sb.from("menu_items").select("*").eq("vendor_id", state.vendor.id).order("created_at");
+  const vendorId = state.vendor?.id;
+  if (!vendorId) return;
+  const { data, error } = await sb.from("menu_items").select("*").eq("vendor_id", vendorId).order("created_at");
+  if (state.vendor?.id !== vendorId) return; // Signed out or switched while loading.
   if (error) {
     console.error("[menu] load failed:", error.message);
     return toast("Couldn't load your menu. Check your connection and try again.", "error");

@@ -242,6 +242,30 @@ test('a different vendor signing in sees none of the last vendor data; a token r
   vm.runInContext(`setUser({ id: 'b' })`, ctx);
   assert.deepEqual([state.vendor, state.orders.length, state.refunds.length, state.menu.length, ctx.loadedOnce], [null, 0, 0, 0, false]);
 });
+test('a profile or menu answer that arrives after another account signs in is dropped', async () => {
+  let arrive;
+  const query = new Proxy({}, { get: (_, k) => k === 'then' ? (r) => { arrive = r; } : () => query });
+  const state = { user: { id: 'a' }, vendor: { id: 'va' }, menu: [], orders: [] }, toasts = []; let renders = 0;
+  const ctx = vm.createContext({ state, loadedOnce: true, sb: { from: () => query }, render: () => renders++, toast: (m) => toasts.push(m), console: { error() {} } });
+  for (const f of ['setUser', 'loadVendor', 'loadMenu']) vm.runInContext(fn(page('vendor_app.html'), f), ctx);
+  const late = async (loader, answer, next) => {
+    vm.runInContext(`setUser({ id: 'a' })`, ctx); state.vendor = { id: 'va' };
+    const done = vm.runInContext(loader + '()', ctx); await null;
+    vm.runInContext(`setUser(${JSON.stringify(next)})`, ctx); if (next) state.vendor = { id: 'vb' };
+    arrive(answer); await done;
+    assert.deepEqual([state.vendor?.id, state.menu.length, renders, toasts.length], [next ? 'vb' : undefined, 0, 0, 0], loader);
+  };
+  for (const next of [{ id: 'b' }, null]) {
+    await late('loadVendor', { data: { id: 'va' } }, next);
+    await late('loadMenu', { data: [{ id: 'old' }], error: null }, next);
+    await late('loadMenu', { data: null, error: { message: 'outage' } }, next);
+  }
+  vm.runInContext('loadMenu()', ctx); assert.equal(renders, 0, 'nobody signed in: nothing to load');
+  vm.runInContext(`setUser({ id: 'a' })`, ctx);
+  let done = vm.runInContext('loadVendor()', ctx); await null; arrive({ data: { id: 'va' } }); await done;
+  done = vm.runInContext('loadMenu()', ctx); await null; arrive({ data: [{ id: 'mine' }], error: null }); await done;
+  assert.deepEqual([state.vendor.id, state.menu[0].id], ['va', 'mine']);
+});
 test('a vendor refund list that fails to refresh says so, and late answers after logout are dropped', async () => {
   let refundFails = true, logout = false;
   const state = { screen: 'orders', vendor: { id: 'v' }, orders: [], refunds: [{ id: 'old' }] };
@@ -256,8 +280,9 @@ test('a vendor refund list that fails to refresh says so, and late answers after
 });
 test('the admin app shows refund problems, and never shows a failed load as none', () => {
   const show = (refundProblems) => { const view = {};
-    vm.runInContext(fn(page('admin_app.html'), 'render') + 'render()', vm.createContext({ $: () => view, pin: '1', vendors: [], refundProblems, esc: String, Date })); return view.innerHTML; };
+    vm.runInContext(fn(page('admin_app.html'), 'render') + 'render()', vm.createContext({ $: () => view, pin: '1', vendors: [], refundProblems, refundProblemCount: 501, esc: String, Date })); return view.innerHTML; };
   assert.match(show([{ order_id: 'order-fixture', problem: 'refund failed', amount_cents: 1750, since: '2026-12-26' }]), /refund failed.*\$17\.50/s);
+  assert.match(show([{ order_id: 'order-fixture', problem: 'refund failed', amount_cents: 1750, since: '2026-12-26' }]), /501, showing the first 1/);
   assert.match(show(null), /Couldn't load refund problems/);
   assert.doesNotMatch(show([]), /efund/);
 });
