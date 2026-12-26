@@ -6,6 +6,10 @@ alter table public.orders add column refund_status text not null default 'none'
 -- successful refund.
 alter table public.orders add column refund_reversal_status text not null default 'unchecked'
   check (refund_reversal_status in ('unchecked','complete','needs_review'));
+-- When the scheduled check may next try this order. It moves on every try, so orders
+-- that keep failing cannot hold up the rest.
+alter table public.orders add column recovery_tries integer not null default 0,
+  add column recovery_next_at timestamptz not null default now();
 
 -- Refund events that match no order, or several. Identifiers and cents only.
 create table public.payment_exceptions (
@@ -39,7 +43,9 @@ begin
   -- In the kitchen with no payment saved: it was probably paid and the save failed.
   -- Unknown until Stripe says otherwise, so it can never pass quietly as unpaid.
   update public.orders set status = 'cancelled',
-    refund_status = case when o.payment_intent_id is null then 'needs_review' else 'pending' end, cancelled_at = now(), updated_at = now()
+    refund_status = case when o.payment_intent_id is null then 'needs_review' else 'pending' end,
+    -- Gives this request ten minutes to finish before the scheduled check steps in.
+    recovery_tries = 0, recovery_next_at = now() + interval '10 minutes', cancelled_at = now(), updated_at = now()
   where id = o.id returning * into o;
   -- Explicit JSON scalar gives PostgREST one object, not a table-shaped array.
   return to_jsonb(o);
@@ -51,20 +57,22 @@ grant execute on function public.claim_order_cancellation(uuid,uuid,uuid) to ser
 -- Saves what Stripe says about a cancelled order whose payment was never recorded.
 create or replace function public.resolve_order_payment(
   p_order_id uuid, p_session_id text, p_payment_intent text, p_amount integer, p_currency text
-) returns text language plpgsql security definer set search_path = '' as $$
+) returns jsonb language plpgsql security definer set search_path = '' as $$
+-- Returns the order as it now stands. Only the payment in that answer may be acted on:
+-- someone else may have settled the order first.
 -- p_payment_intent null means Stripe confirms nothing was paid and nothing can be.
 declare o public.orders;
 begin
   select * into o from public.orders where id = p_order_id for update;
   if not found then raise exception 'Order unavailable'; end if;
-  if o.status <> 'cancelled' or o.payment_intent_id is not null or o.refund_status <> 'needs_review' then return o.refund_status; end if;
+  if o.status <> 'cancelled' or o.payment_intent_id is not null or o.refund_status <> 'needs_review' then return to_jsonb(o); end if;
   if p_payment_intent is not null and (p_amount is distinct from o.total_cents or p_currency is distinct from 'usd') then
     raise exception 'Payment does not match order';
   end if;
   update public.orders set checkout_session_id = p_session_id, payment_intent_id = p_payment_intent,
     refund_status = case when p_payment_intent is null then 'none' else 'pending' end, updated_at = now()
   where id = o.id returning * into o;
-  return o.refund_status;
+  return to_jsonb(o);
 end;
 $$;
 revoke all on function public.resolve_order_payment(uuid,text,text,integer,text) from public, anon, authenticated;
@@ -127,48 +135,81 @@ $$;
 revoke all on function public.record_order_refund(uuid,text,text,integer,text,text,text) from public, anon, authenticated;
 grant execute on function public.record_order_refund(uuid,text,text,integer,text,text,text) to service_role;
 
+-- The one address the scheduled check may call, and when it last finished.
+-- Empty until set by hand for each project, so a test copy can never call live:
+--   update public.refund_check_config set functions_url = 'https://<project>.supabase.co/functions/v1';
+create table public.refund_check_config (
+  only_row boolean primary key default true check (only_row),
+  functions_url text,
+  last_ok_at timestamptz not null default now()
+);
+insert into public.refund_check_config default values;
+create table public.refund_alerts (problem_key text primary key, alerted_at timestamptz not null default now());
+alter table public.refund_check_config enable row level security;
+alter table public.refund_alerts enable row level security;
+revoke all on public.refund_check_config, public.refund_alerts from public, anon, authenticated;
+grant all on public.refund_check_config, public.refund_alerts to service_role;
+
 -- Everything about refunds that a person should look at. No student details.
--- The 30 days covers Stripe's window for a late bank failure, and keeps cancellations
--- from before this migration (marked needs_review above) from alerting forever.
+-- The admin app shows this, so a problem is visible even if no alert ever arrives.
 create view public.refund_problems as
-  select id as order_id, 'refund pending too long' as problem, total_cents as amount_cents, updated_at as since
-    from public.orders where status = 'cancelled' and refund_status = 'pending'
-     and updated_at < now() - case when refund_id is null then interval '30 minutes' else interval '3 days' end
-  union all
-  select id, 'refund ' || refund_status, total_cents, updated_at
-    from public.orders where refund_status in ('failed','needs_review') and updated_at > now() - interval '30 days'
-  union all
-  select id, 'truck share or fee not returned', total_cents, updated_at
-    from public.orders where refund_status = 'succeeded' and refund_reversal_status = 'needs_review'
-     and updated_at > now() - interval '30 days'
-  union all
-  select null, 'refund matches ' || reason, amount_cents, created_at
-    from public.payment_exceptions where resolved_at is null;
+  select p.*, a.alerted_at from (
+    select id::text || ':pending' as problem_key, id as order_id, 'refund pending too long' as problem,
+        total_cents as amount_cents, updated_at as since
+      from public.orders where status = 'cancelled' and refund_status = 'pending'
+       and updated_at < now() - case when refund_id is null then interval '30 minutes' else interval '3 days' end
+    union all
+    select id::text || ':' || refund_status, id, 'refund ' || refund_status, total_cents, updated_at
+      from public.orders where refund_status in ('failed','needs_review')
+    union all
+    select id::text || ':share', id, 'truck share or fee not ' ||
+        case refund_reversal_status when 'unchecked' then 'checked' else 'returned' end, total_cents, updated_at
+      from public.orders where refund_status = 'succeeded' and (refund_reversal_status = 'needs_review'
+       or (refund_reversal_status = 'unchecked' and updated_at < now() - interval '1 hour'))
+    union all
+    select event_id, null, 'refund matches ' || reason, amount_cents, created_at
+      from public.payment_exceptions where resolved_at is null
+    union all
+    select 'check', null, case when nullif(functions_url,'') is null then 'scheduled refund check is not set up'
+        else 'scheduled refund check is not completing' end, 0, last_ok_at
+      from public.refund_check_config where nullif(functions_url,'') is null or last_ok_at < now() - interval '1 hour'
+  ) p left join public.refund_alerts a using (problem_key);
 revoke all on public.refund_problems from public, anon, authenticated;
 grant select on public.refund_problems to service_role;
 
--- Run on a schedule. Asks the stripe function to finish refunds that stalled, then tells
--- the operator what is left. Values in __DOUBLE_UNDERSCORES__ are set by hand when this is
--- applied, the same ones alert_stuck_payments uses. Never commit the real ones.
+-- Hands out the orders whose refund still needs work, oldest due first. Each try is
+-- booked before it happens: 15 minutes, 30, an hour, up to once a day.
+create or replace function public.claim_refund_recovery(p_limit integer default 20)
+returns jsonb language sql security definer set search_path = '' as $$
+  with due as (
+    select id from public.orders where status = 'cancelled' and recovery_next_at <= now()
+      and (refund_status = 'pending' or (refund_status = 'needs_review' and payment_intent_id is null)
+        or (refund_status = 'succeeded' and refund_reversal_status = 'unchecked'))
+    order by recovery_next_at limit p_limit for update skip locked
+  ), booked as (
+    update public.orders o set recovery_tries = o.recovery_tries + 1,
+      recovery_next_at = now() + least(interval '15 minutes' * power(2, least(o.recovery_tries, 10)), interval '1 day')
+    from due where o.id = due.id returning o.*
+  )
+  select coalesce(jsonb_agg(to_jsonb(booked)), '[]'::jsonb) from booked;
+$$;
+revoke all on function public.claim_refund_recovery(integer) from public, anon, authenticated;
+grant execute on function public.claim_refund_recovery(integer) to service_role;
+
+-- Run on a schedule. Only wakes the stripe function, which does the work, sends the
+-- alert and records that it finished; if any of that fails, refund_problems says so.
+-- Values in __DOUBLE_UNDERSCORES__ are set by hand when this is applied, the same ones
+-- alert_stuck_payments uses. Never commit the real ones.
 create or replace function public.check_old_refunds()
 returns void language plpgsql security definer set search_path = '' as $$
-declare
-  problem_count int; problem_total bigint;
-  secret_headers jsonb := jsonb_build_object('Content-Type','application/json','x-notify-secret','__NOTIFY_SECRET__');
+declare base text;
 begin
-  if exists(select 1 from public.orders where status = 'cancelled'
-      and (refund_status = 'pending' or (refund_status = 'needs_review' and payment_intent_id is null) or (refund_status = 'succeeded' and refund_reversal_status = 'unchecked'))) then
-    perform net.http_post(url := 'https://gqwihtfjmxqxkzssnsrk.supabase.co/functions/v1/stripe',
-      headers := secret_headers, body := jsonb_build_object('action','recover_refunds'));
-  end if;
-  select count(*), coalesce(sum(amount_cents),0) into problem_count, problem_total from public.refund_problems;
-  if problem_count = 0 then return; end if;
-  perform net.http_post(url := 'https://gqwihtfjmxqxkzssnsrk.supabase.co/functions/v1/notify',
-    headers := secret_headers,
-    body := jsonb_build_object('event','admin_alert','customer_phone','__ADMIN_PHONE__',
-      'admin_device_keys', to_jsonb(array['__ADMIN_DEVICE_KEYS__']),
-      'message', format('%s refund(s) need a look ($%s total). Compare refund_problems with Stripe.',
-        problem_count, to_char(problem_total/100.0,'FM999990.00'))));
+  select nullif(functions_url,'') into base from public.refund_check_config;
+  if base is null then return; end if;
+  perform net.http_post(url := base || '/stripe',
+    headers := jsonb_build_object('Content-Type','application/json','x-notify-secret','__NOTIFY_SECRET__'),
+    body := jsonb_build_object('action','recover_refunds','customer_phone','__ADMIN_PHONE__',
+      'admin_device_keys', to_jsonb(array['__ADMIN_DEVICE_KEYS__'])));
 end;
 $$;
 revoke all on function public.check_old_refunds() from public, anon, authenticated;

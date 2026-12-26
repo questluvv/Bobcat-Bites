@@ -36,7 +36,7 @@
 const API = "https://gqwihtfjmxqxkzssnsrk.supabase.co/functions/v1/api";
 const KEY = "sb_publishable_3H-dZcAz2r7pDnGmxMJh1w_efPN7ZVd";
 let pin = sessionStorage.getItem("bb_admin_pin") || "";
-let vendors = [];
+let vendors = [], refundProblems = [];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 
@@ -117,7 +117,7 @@ async function unlock() {
 }
 async function load() {
   const res = await api({ action: "admin_list", pin });
-  vendors = res.vendors; render();
+  vendors = res.vendors; refundProblems = res.refund_problems; render();
 }
 async function setStatus(id, status) {
   try {
@@ -151,7 +151,12 @@ function render() {
         ${x.status !== "suspended" ? `<button class="small suspend" onclick="setStatus('${x.id}','suspended')">Suspend</button>` : ""}
         ${x.status !== "pending" ? `<button class="small pend" onclick="setStatus('${x.id}','pending')">Set pending</button>` : ""}
       </div></div>`;
-  v.innerHTML = `<div class="row" style="margin-bottom:10px"><h3>Vendors (${vendors.length})</h3><button class="small pend" onclick="load()">↻ Refresh</button></div>
+  // null means the list failed to load, which must not look like "no problems".
+  const problems = !refundProblems ? `<div class="card"><h3>Refunds</h3><div class="muted">Couldn't load refund problems. Tap Refresh, and check Stripe if this continues.</div></div>`
+    : refundProblems.length ? `<h3 style="margin:6px 0">Refund problems (${refundProblems.length})</h3>` + refundProblems.map((p) => `<div class="card">
+      <div class="row"><b>${esc(p.problem)}</b><span>$${(p.amount_cents / 100).toFixed(2)}</span></div>
+      <div class="muted">${p.order_id ? "Order " + esc(p.order_id) + " · " : ""}since ${new Date(p.since).toLocaleString()}</div></div>`).join("") : "";
+  v.innerHTML = problems + `<div class="row" style="margin-bottom:10px"><h3>Vendors (${vendors.length})</h3><button class="small pend" onclick="load()">↻ Refresh</button></div>
     ${pending.length ? `<h3 style="margin:6px 0">⏳ Awaiting approval (${pending.length})</h3>` + pending.map(card).join("") : ""}
     ${rest.map(card).join("") || '<div class="card muted">No vendors yet.</div>'}`;
 }

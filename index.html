@@ -1010,10 +1010,15 @@ async function clearOrderAccess() {
   if (!confirm(active
     ? "You still have an order in progress. If you clear access, you'll lose its pickup code and updates on this device. The order won't be cancelled.\n\nClear anyway?"
     : "Remove your orders and name from this device? You won't be able to see these orders here again.")) return;
-  // Access goes first, so nothing below can leave it behind.
+  // Access goes first, before anything that waits: saved, in memory and on screen.
   clearingAccess = true;
+  const oldKey = deviceKey;
+  deviceKey = null;
+  clearInterval(orderPollTimer);
+  state.orders = []; state.cart = [];
   localStorage.removeItem("bb_device_key");
   localStorage.removeItem("bb_name");
+  render();
   try {
     const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
     const sub = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
@@ -1021,7 +1026,7 @@ async function clearOrderAccess() {
       const res = await fetch(SUBSCRIBE_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device_key: deviceKey, subscription: sub.toJSON(), unsubscribe: true }),
+        body: JSON.stringify({ device_key: oldKey, subscription: sub.toJSON(), unsubscribe: true }),
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) throw new Error("server returned " + res.status);
@@ -1036,8 +1041,10 @@ async function clearOrderAccess() {
 }
 
 async function loadOrders() {
+  const key = deviceKey;
   try {
-    const res = await api({ action: "my_orders", device_key: deviceKey });
+    const res = await api({ action: "my_orders", device_key: key });
+    if (key !== deviceKey) return; // Access was cleared while this was loading.
     const fresh = res.orders || [];
     notifyOrderChanges(state.orders, fresh);
     state.orders = fresh;

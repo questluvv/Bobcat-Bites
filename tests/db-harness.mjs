@@ -35,10 +35,10 @@ export const db = {
     let kind = 'select', row = {}, conflict = null, single = false, tail = ''; const where = [], args = [];
     const p = (v) => `$${args.push(v)}`;
     const run = () => {
-      const cols = Object.keys(row);
+      const rows = [row].flat(), cols = Object.keys(rows[0]);
       let text;
       if (kind === 'insert' || kind === 'upsert') {
-        text = `insert into public.${table}(${cols}) values(${cols.map((c) => p(row[c]))})`
+        text = `insert into public.${table}(${cols}) values ${rows.map((r) => `(${cols.map((c) => p(r[c]))})`)}`
           + (kind === 'upsert' ? ` on conflict(${conflict}) do update set ${cols.map((c) => `${c}=excluded.${c}`)}` : '') + ' returning *';
       } else {
         const set = cols.map((c) => `${c}=${p(row[c])}`);
@@ -52,7 +52,7 @@ export const db = {
     const q = {
       select: () => q, insert: (r) => (kind = 'insert', row = r, q), update: (r) => (kind = 'update', row = r, q),
       upsert: (r, o) => (kind = 'upsert', row = r, conflict = o.onConflict, q),
-      eq: add(0, '='), lt: add(0, '<'), in: add(0, 'in'), is: add(0, 'null'),
+      eq: add(0, '='), neq: add(0, '<>'), lt: add(0, '<'), in: add(0, 'in'), is: add(0, 'null'),
       order: (c) => (tail = ` order by ${c}`, q), limit: (n) => (tail += ` limit ${n}`, q),
       maybeSingle: () => (single = true, q), single: () => (single = true, q), then: (a, b) => run().then(a, b),
     };
@@ -91,8 +91,9 @@ async function fakeFetch(url, opts = {}) {
       return reply({ data });
     }
     if (path === 'checkout/sessions') {
+      await world.beforeReply?.(); world.beforeReply = null;
       const from = Number(u.searchParams.get('created[gte]')), to = Number(u.searchParams.get('created[lte]'));
-      return reply({ data: [...world.sessions.values()].filter((s) => s.created >= from && s.created <= to), has_more: false });
+      return reply({ data: [...world.sessions.values()].filter((s) => s.created >= from && s.created <= to), has_more: !!world.morePages });
     }
     if (path.startsWith('refunds/')) return reply([...world.payments.values()].flatMap((p) => p.refunds).find((r) => r.id === path.split('/')[1]));
     if (path.startsWith('payment_intents/')) {
@@ -128,6 +129,8 @@ async function fakeFetch(url, opts = {}) {
     assert.equal(path, 'checkout/sessions');
     let amount = 0;
     for (let i = 0; f.has(`line_items[${i}][quantity]`); i++) amount += f.get(`line_items[${i}][quantity]`) * f.get(`line_items[${i}][price_data][unit_amount]`);
+    const created = Math.floor(Date.now() / 1000);
+    if (Number(f.get('expires_at')) < created + 1800 - 5) { world.keys.delete(key); return refused('expires_at must be at least 30 minutes from now'); }
     const s = { id: 'cs_' + randomUUID(), created: Math.floor(Date.now() / 1000), status: 'open', payment_status: 'unpaid', currency: 'usd', amount_total: amount,
       fee: Number(f.get('payment_intent_data[application_fee_amount]')), metadata: { order_id: f.get('metadata[order_id]') } };
     s.url = 'https://checkout.example/' + s.id;
@@ -140,7 +143,7 @@ async function fakeFetch(url, opts = {}) {
 
 let handler;
 const source = readFileSync(new URL('../supabase/functions/stripe/index.ts', import.meta.url), 'utf8');
-const env = { STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', NOTIFY_SECRET: 'fixture-notify', SUPABASE_URL: 'https://fixture.test' };
+const env = { STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', NOTIFY_SECRET: '__NOTIFY_SECRET__', SUPABASE_URL: 'https://fixture.test' };
 vm.runInContext(stripTypeScriptTypes(source.replace(/^import .*;\r?\n/m, '')), vm.createContext({
   createClient: () => db, fetch: fakeFetch, crypto: webcrypto, console: { log() {}, error: (...a) => world.logs.push(a.join(' ')) }, setTimeout,
   Request, Response, URL, URLSearchParams, TextEncoder, AbortSignal,
@@ -149,7 +152,7 @@ vm.runInContext(stripTypeScriptTypes(source.replace(/^import .*;\r?\n/m, '')), v
 
 export async function reset() {
   Object.assign(world, { sessions: new Map(), payments: new Map(), keys: new Map(), requests: [], messages: [], logs: [], latency: 40,
-    failNext: false, failRpc: null, rejectWith: null, offline: null, notifyDown: false, afterList: null, refundStatus: 'succeeded', device: 'fixture-device-' + randomUUID() });
+    failNext: false, failRpc: null, rejectWith: null, offline: null, notifyDown: false, morePages: false, beforeReply: null, afterList: null, refundStatus: 'succeeded', device: 'fixture-device-' + randomUUID() });
   [{ id: world.user }] = await sql('insert into auth.users(id) values(gen_random_uuid()) returning id');
   [{ id: world.vendor }] = await sql(`insert into vendors(name,status,is_open,payout_account_id,owner_user_id) values('Fixture truck','approved',true,'acct_fixture',$1) returning id`, [world.user]);
 }

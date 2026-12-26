@@ -4,7 +4,13 @@ import assert from 'node:assert/strict';
 import { addItem, call, checkout, dashboardRefund, db, orders, pool, reset, sql, studentPays, webhook, world } from './db-harness.mjs';
 
 after(() => pool.end());
-beforeEach(reset);
+beforeEach(async () => {
+  await reset();
+  // Earlier tests leave refunds behind whose Stripe side is gone.
+  await sql(`update orders set refund_status='none', refund_reversal_status='complete' where refund_status <> 'none'`);
+  await sql('truncate payment_exceptions, net.http_calls, refund_alerts');
+  await sql(`update refund_check_config set functions_url='https://copy.example/functions/v1', last_ok_at=now()`);
+});
 async function paidOrder() {
   const r = await checkout([{ menu_item_id: await addItem('Plate', 1750), quantity: 1 }]);
   const s = studentPays(r.url);
@@ -14,10 +20,22 @@ async function paidOrder() {
 const order = async (id) => (await sql('select * from orders where id=$1', [id]))[0];
 const vendorCancel = (id) => call({ action: 'cancel_order', order_id: id });
 const studentCancel = (id) => call({ action: 'student_cancel_order', order_id: id, device_key: world.device });
-const recover = (secret = 'fixture-notify') => call({ action: 'recover_refunds' }, { 'x-notify-secret': secret });
+const recover = (secret = '__NOTIFY_SECRET__') => call({ action: 'recover_refunds' }, { 'x-notify-secret': secret });
+// Runs the scheduled database job and delivers exactly what it sent, where it sent it.
+async function runSchedule() {
+  await sql('truncate net.http_calls');
+  await sql('select check_old_refunds()');
+  const calls = await sql('select * from net.http_calls');
+  for (const c of calls) {
+    assert.equal(c.url, 'https://copy.example/functions/v1/stripe');
+    c.result = await call(c.body, c.headers);
+  }
+  return calls;
+}
+const alerts = () => world.messages.filter((m) => m.event === 'admin_alert');
 const refundPosts = () => world.requests.filter((r) => r.method === 'POST' && r.path === 'refunds');
-const told = () => world.messages.map((m) => m.new_status);
-const age = (id, minutes) => sql(`update orders set updated_at = now() - make_interval(mins => $2) where id=$1`, [id, minutes]);
+const told = () => world.messages.filter((m) => m.new_status).map((m) => m.new_status);
+const age = (id, minutes) => sql(`update orders set updated_at = updated_at - make_interval(mins => $2), recovery_next_at = recovery_next_at - make_interval(mins => $2) where id=$1`, [id, minutes]);
 
 test('1750 charge, 123 fee, 1627 to the truck; a full refund returns every cent', async () => {
   const o = await paidOrder();
@@ -222,10 +240,10 @@ test('payment cannot be determined: flagged with its 1750 cents, then settled wh
   world.offline = (m, path) => path.startsWith('checkout/sessions');
   assert.deepEqual([(await vendorCancel(o.id)).refund_status, (await order(o.id)).status], ['needs_review', 'cancelled']);
   assert.deepEqual(await problems(o.id), [['refund needs_review', 1750]]);
-  await recover();
+  await age(o.id, 15); await recover();
   assert.equal(o.pay.refunds.length, 0);
   world.offline = null;
-  await recover();
+  await age(o.id, 60); await recover();
   assert.deepEqual([(await order(o.id)).refund_status, o.pay.refunds.map((x) => x.amount)], ['succeeded', [1750]]);
 });
 test('no session in Stripe, or one for other cents, is never treated as unpaid', async () => {
@@ -246,18 +264,107 @@ test('a payment landing on an already cancelled order is saved and refunded, not
   await age(r.order_id, 30); await recover();
   assert.deepEqual(world.payments.get(s.payment_intent).refunds.map((x) => x.amount), [1750]);
 });
-test('the watchdog counts problems and calls out without exposing anything to browsers', async () => {
+test('A2: 25 refunds that cannot be settled do not starve the next one', async () => {
+  const good = await paidOrder();
+  world.offline = (m, path) => path === 'refunds'; await vendorCancel(good.id); world.offline = null;
+  const [{ student_id }] = await sql('select student_id from orders where id=$1', [good.id]);
+  await sql(`insert into orders(student_id,vendor_id,status,total_cents,refund_status,recovery_next_at)
+    select $1,$2,'cancelled',1750,'needs_review', now() - interval '1 day' from generate_series(1,25)`, [student_id, world.vendor]);
+  await age(good.id, 30);
+  await recover(); assert.equal(good.pay.refunds.length, 0);
+  await recover(); assert.deepEqual(good.pay.refunds.map((r) => r.amount), [1750]);
+  const spread = await sql(`select distinct recovery_tries t, recovery_next_at > now() + interval '14 minutes' later from orders where student_id=$1 and refund_status='needs_review'`, [student_id]);
+  assert.deepEqual(spread, [{ t: 1, later: true }]);
+  await sql(`update orders set recovery_tries=40, recovery_next_at=now() where student_id=$1 and refund_status='needs_review'`, [student_id]);
+  await recover();
+  assert.equal((await sql(`select max(recovery_next_at) <= now() + interval '1 day' ok from orders where student_id=$1`, [student_id]))[0].ok, true);
+});
+test('A1 + A3: the schedule calls only its configured address, and that call really recovers', async () => {
   const o = await paidOrder();
-  dashboardRefund(o.pi, { amount: 1000 });
+  world.offline = (m, path) => path === 'refunds'; await vendorCancel(o.id); world.offline = null;
+  await age(o.id, 30);
+  await sql(`update refund_check_config set functions_url=null`);
+  assert.equal((await runSchedule()).length, 0);
+  assert.ok((await sql('select problem from refund_problems')).some((p) => p.problem === 'scheduled refund check is not set up'));
+  await sql(`update refund_check_config set functions_url='https://copy.example/functions/v1'`);
+  const [sent, ...more] = await runSchedule();
+  assert.equal(more.length, 0);
+  assert.equal(sent.headers['x-notify-secret'], '__NOTIFY_SECRET__');
+  assert.equal(sent.body.action, 'recover_refunds');
+  assert.equal(sent.result.status, 200);
+  assert.deepEqual(o.pay.refunds.map((r) => r.amount), [1750]);
+});
+test('A3: a check that never completes, or cannot deliver its alert, shows as a problem', async () => {
+  const stopped = async () => (await sql('select problem from refund_problems')).some((p) => p.problem === 'scheduled refund check is not completing');
+  await sql(`update refund_check_config set last_ok_at = now() - interval '2 hours'`);
+  assert.equal(await stopped(), true);
+  await runSchedule(); assert.equal(await stopped(), false);
+  const o = await paidOrder(); dashboardRefund(o.pi, { amount: 1000 }); await vendorCancel(o.id);
+  world.notifyDown = true;
+  await sql(`update refund_check_config set last_ok_at = now() - interval '2 hours'`);
+  assert.equal((await runSchedule())[0].result.status, 502);
+  assert.equal(await stopped(), true);
+  assert.equal((await sql('select count(*)::int n from refund_alerts'))[0].n, 0, 'an undelivered alert is not counted as sent');
+});
+test('A6: one alert per problem per day, with its cents', async () => {
+  const o = await paidOrder(); dashboardRefund(o.pi, { amount: 1000 }); await vendorCancel(o.id);
+  for (let i = 0; i < 3; i++) await runSchedule();
+  assert.equal(alerts().length, 1); assert.match(alerts()[0].message, /^1 refund.*\$17\.50/);
+  const p = await paidOrder(); dashboardRefund(p.pi, { amount: 500 }); await vendorCancel(p.id);
+  await runSchedule(); assert.equal(alerts().length, 2);
+  await sql(`update refund_alerts set alerted_at = now() - interval '25 hours'`);
+  await runSchedule(); assert.equal(alerts().length, 3); assert.match(alerts()[2].message, /^2 refund.*\$35\.00/);
+});
+test('A4: a transfer check that keeps failing becomes a visible problem', async () => {
+  const o = await paidOrder();
+  world.offline = (m, path) => path.startsWith('payment_intents/');
+  assert.equal((await vendorCancel(o.id)).refunded, true);
+  await age(o.id, 90);
+  assert.deepEqual(await problems(o.id), [['truck share or fee not checked', 1750]]);
+  world.offline = null; await recover();
+  assert.deepEqual([(await order(o.id)).refund_reversal_status, await problems(o.id)], ['complete', []]);
+});
+test('A5: recovery uses the payment the database accepted, not the one it found', async () => {
+  const o = await lostPayment(), accepted = await paidOrder();
+  world.offline = (m, path) => path.startsWith('checkout/sessions'); await vendorCancel(o.id);
+  // Another worker saves a different payment while this one is still looking.
+  world.offline = (m, path) => { if (path === 'checkout/sessions') { world.offline = null; world.beforeReply = () =>
+    sql(`update orders set payment_intent_id=$2, refund_status='needs_review' where id=$1`, [o.id, accepted.pi]); } return false; };
   await vendorCancel(o.id);
-  assert.equal((await sql('select problem from refund_problems where order_id=$1', [o.id]))[0].problem, 'refund needs_review');
-  await sql('select check_old_refunds()');
+  assert.equal(o.pay.refunds.length, 0);
+  assert.equal((await order(o.id)).payment_intent_id, accepted.pi);
+});
+test('A5: an incomplete Stripe search, or a session for another order, decides nothing', async () => {
+  const a = await lostPayment(); world.morePages = true;
+  assert.equal((await vendorCancel(a.id)).refund_status, 'needs_review');
+  world.morePages = false;
+  const b = await lostPayment({ session: true }); b.s.metadata.order_id = 'someone-else';
+  assert.equal((await vendorCancel(b.id)).refund_status, 'needs_review');
+  assert.equal(refundPosts().length, 0);
+});
+test('late payment on a cancelled order with no saved session is kept, then refunded', async () => {
+  const r = await checkout([{ menu_item_id: await addItem('Plate', 1750), quantity: 1 }]);
+  await sql(`update orders set status='cancelled', checkout_session_id=null where id=$1`, [r.order_id]);
+  const s = studentPays(r.url);
+  assert.equal(await webhook('checkout.session.completed', s), 200);
+  assert.deepEqual([(await order(r.order_id)).refund_status, await problems(r.order_id)], ['needs_review', [['refund needs_review', 1750]]]);
+  await recover();
+  assert.deepEqual([(await order(r.order_id)).refund_status, world.payments.get(s.payment_intent).refunds.map((x) => x.amount)], ['succeeded', [1750]]);
+});
+test('unresolved problems stay listed after 30 days but stop sending alerts', async () => {
+  const o = await paidOrder(); dashboardRefund(o.pi, { amount: 1000 }); await vendorCancel(o.id);
+  await sql(`update orders set updated_at = now() - interval '40 days' where id=$1`, [o.id]);
+  await runSchedule();
+  assert.deepEqual([await problems(o.id), alerts().length], [[['refund needs_review', 1750]], 0]);
+});
+test('browsers cannot read refund problems or run the check', async () => {
   for (const role of ['anon', 'authenticated']) {
     const c = await pool.connect();
     try {
       await c.query(`set role ${role}`);
-      for (const q of ['select check_old_refunds()', 'select * from refund_problems', 'select * from payment_exceptions'])
-        await assert.rejects(c.query(q), /permission denied/);
+      for (const q of ['select check_old_refunds()', 'select claim_refund_recovery()', 'select * from refund_problems', 'select * from payment_exceptions',
+        'select * from refund_alerts', 'select * from refund_check_config'])
+        await assert.rejects(c.query(q), /permission denied/, q);
     } finally { await c.query('reset role'); c.release(); }
   }
 });
