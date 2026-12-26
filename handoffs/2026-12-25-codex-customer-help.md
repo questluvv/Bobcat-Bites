@@ -13,4 +13,6 @@ $ErrorActionPreference='Stop'; foreach($f in 'contact.html','refunds.html'){[xml
 
 `git diff --check` exited 0 with line ending warnings only. Compared status labels and Cancel order against index.html lines 1126–1145.
 
-No live rendering, email delivery or transactions tested. Automatic refund wording reflects existing policy. Confirm operational behavior separately. Await Quest approval before push, then Claude review before merge.
+Claude rendered both pages at phone and desktop sizes and reported no overflow or console errors. Claude approved 70296ff on PR #49 and requested the refund guarantee be restored at the start of the notice. That sentence is now back in place.
+
+Email delivery and transactions remain untested. Confirm automatic refund behavior separately. Quest handles the merge.
