@@ -1,0 +1,5 @@
+# Student homepage follow-up
+Uncommitted on codex/customer-help. Only index.html and this handoff belong to task 7. Fetch failed with FETCH_HEAD permission denied. Kept existing in-progress branch.
+Restored both Bobcat rows with sample menus, clarified Dining Center vacancies and UC link, added reduced-motion-aware slides and lazy Leaflet overview with five numbered pins. Full map supports exploration.
+PowerShell here-string piped to node using playwright-core and Chrome, overriding HTML and locations at https://bobcat-bites.com/ in browser only. Blocked writes, simulated card availability. Output: town Daily Dough Pizza 0 Leaflet assets before Map, 320 PASS, 1100 PASS, 390 PASS (touch both directions including from map, tabs, disclosures, five pins, no horizontal overflow), menu 6 drink buttons, cart 1 after Coke, 503 pass, retry and reduced motion PASS. Screenshots replaced in shared preview. git diff --check -- index.html run.
+No physical device, deployed revision, active visiting truck, checkout or payment test. Review preview and integrate with checkout changes before release.
