@@ -111,7 +111,7 @@ const sb = supabase.createClient(SUPABASE_URL, KEY);
 // the reset "worked" while the old password still stood.
 const RECOVERY_IN_URL = /[#&?]type=recovery/.test(location.hash + location.search);
 
-let state = { user: null, vendor: null, screen: "orders", orders: [], menu: [], pollTimer: null, recovery: RECOVERY_IN_URL };
+let state = { user: null, vendor: null, screen: "orders", orders: [], menu: [], pollTimer: null, ordersSeq: 0, ordersShown: 0, refundsShown: 0, recovery: RECOVERY_IN_URL };
 const $ = (id) => document.getElementById(id);
 const money = (c) => "$" + (c / 100).toFixed(2);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
@@ -539,7 +539,10 @@ async function deleteItem(id) { if (!confirm("Delete this item?")) return; const
 const ORDER_COLS = "id,status,refund_status,eta_minutes,pickup_code,total_cents,created_at,confirmed_at,payment_intent_id,students(full_name,phone),order_items(item_name_snapshot,quantity,notes)";
 async function loadOrders() {
   const vendorId = state.vendor?.id;
-  if (!vendorId) return;
+  if (!vendorId || state.recovery) return;
+  // Checks can overlap. A slow, older reply must never replace a newer one.
+  const seq = ++state.ordersSeq;
+  const gone = () => state.vendor?.id !== vendorId || state.recovery; // Signed out, switched, or resetting a password.
   const { data, error: loadError } = await sb.from("orders")
     // payment_intent_id is read so cancelOrder can refuse to "cancel" a paid
     // order without refunding it. Its presence is the only local evidence that
@@ -548,7 +551,8 @@ async function loadOrders() {
     .eq("vendor_id", state.vendor.id)
     .in("status", ["placed", "confirmed", "ready"])
     .order("created_at");
-  if (state.vendor?.id !== vendorId) return; // Signed out or switched while loading.
+  if (gone() || seq < state.ordersShown) return;
+  state.ordersShown = seq;
   if (loadError) {
     // An outage must never look like an empty kitchen. Keep the last good queue.
     console.error("[orders] refresh failed:", loadError.message);
@@ -562,7 +566,8 @@ async function loadOrders() {
   const { data: refunds, error: refundError } = await sb.from("orders").select(ORDER_COLS)
     .eq("vendor_id", state.vendor.id).eq("status", "cancelled").in("refund_status", ["pending", "failed", "needs_review"])
     .gt("created_at", new Date(Date.now() - 30 * 86400000).toISOString()).order("created_at", { ascending: false }).limit(20);
-  if (state.vendor?.id !== vendorId) return;
+  if (gone() || seq < state.refundsShown) return;
+  state.refundsShown = seq;
   state.refundsStale = !!refundError;
   if (refundError) console.error("[orders] refund list failed:", refundError.message);
   else state.refunds = refunds;
