@@ -1154,28 +1154,6 @@ function loadPlaces() {
 }
 
 const diningInfo = "https://dining.ucmerced.edu/node/871";
-const openStops = new Set();
-function toggleStop(row) { if (row.open) openStops.add(row.id); else openStops.delete(row.id); }
-async function campusRows() {
-  const rows = $("campus-rows");
-  try {
-    const places = await loadPlaces();
-    if (!rows.isConnected) return;
-    rows.innerHTML = ["bobcat-truck-1","bobcat-truck-2"].map(id => {
-      const place = places.find(p => p.id === id);
-      if (!place) throw new Error("Missing campus truck");
-      return `<details ${openStops.has(id)?"open":""} ontoggle="if(this.isConnected) toggleStop(this)" id="${id}">
-        <summary><div><strong>${esc(place.name)}</strong><small>${esc(place.location_text)}</small></div></summary>
-        <p>Check UC Merced Dining for campus food truck hours and locations.</p>
-        <a href="${diningInfo}" target="_blank" rel="noopener">UC Merced food truck information ↗</a>
-      </details>`;
-    }).join("");
-  } catch (error) {
-    console.error("Campus trucks unavailable",error);
-    rows.innerHTML = '<p role="alert">Campus truck details unavailable. <button class="link" onclick="campusRows()">Try again</button></p>';
-  }
-}
-
 function loadLeaflet() {
   return leafletRequest ??= Promise.all(["css","js"].map(ext => new Promise((resolve,reject) => {
     const css = ext === "css";
@@ -1217,7 +1195,7 @@ async function showArea() {
       L.marker(pos,{title:p.name,icon:L.divIcon({className:"place-pin",html:String(i+1),iconSize:[26,26]})})
         .bindTooltip(esc(p.name)).addTo(map);
     });
-    $("map-key").innerHTML = places.map(p=>"<li>"+esc(p.name)+"</li>").join("");
+    $("map-key").innerHTML = places.map(p=>"<li>"+esc(p.name)+(p.status==="needs_confirmation"?" (approximate)":"")+"</li>").join("");
   } catch (error) {
     console.error("Map unavailable",error);
     el.textContent = "Map unavailable. Use the full map below.";
@@ -1243,7 +1221,7 @@ function discovery(cards) {
         `<div class="vacancy"><span>Truck ${visiting.length+i+1}</span><span>No menu yet</span></div>`).join("")}
       <p>Visiting trucks accept cash, credit and debit cards, and Cat Dollars. Meal swipes aren’t accepted.</p>
       <a href="${diningInfo}" target="_blank" rel="noopener">Visiting truck information ↗</a>
-    </details><div id="campus-rows"></div>
+    </details>
     <aside class="campus-jump"><div><strong>Bobcat Kitchen</strong>
       <small>Coffee, cold drinks, deli sandwiches and grab-and-go food</small>
       <a href="${diningInfo}" target="_blank" rel="noopener">Hours and location at UC Merced Dining ↗</a>
@@ -1284,7 +1262,6 @@ function render() {
           </div>
           <button class="menu-entry" aria-label="View menu for ${esc(t.name)}">View menu <span aria-hidden="true">→</span></button>
         </div>`).join(""));
-    campusRows();
     if (zone === "map") showArea();
     if (focus) $(focus)?.focus({preventScroll:true});
   }
