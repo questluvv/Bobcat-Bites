@@ -1104,7 +1104,7 @@ function menuItemRow(m, orderable, truckName) {
 }
 
 const zones = ["town","campus","map"];
-let zone = "town", diningOpen = false, swipeStart;
+let zone = "campus", diningOpen = false, swipeStart;
 
 function selectZone(id) {
   const direction = Math.sign(zones.indexOf(id)-zones.indexOf(zone));
@@ -1153,23 +1153,22 @@ function loadPlaces() {
   });
 }
 
-const samples = {
-  "bobcat-truck-1":["Chicken tacos","Bean and rice burrito","Street corn"],
-  "bobcat-truck-2":["Turkey melt","Grilled vegetable wrap","Fruit cup"]
-};
-const openSamples = new Set();
-function toggleSample(row) { if (row.open) openSamples.add(row.id); else openSamples.delete(row.id); }
+const diningInfo = "https://dining.ucmerced.edu/node/871";
+const openStops = new Set();
+function toggleStop(row) { if (row.open) openStops.add(row.id); else openStops.delete(row.id); }
 async function campusRows() {
   const rows = $("campus-rows");
   try {
     const places = await loadPlaces();
     if (!rows.isConnected) return;
-    rows.innerHTML = Object.entries(samples).map(([id,items]) => {
+    rows.innerHTML = ["bobcat-truck-1","bobcat-truck-2"].map(id => {
       const place = places.find(p => p.id === id);
       if (!place) throw new Error("Missing campus truck");
-      return '<details '+(openSamples.has(id)?"open":"")+' ontoggle="if(this.isConnected) toggleSample(this)" id="'+id+'">'+
-        '<summary><div><strong>'+esc(place.name)+'</strong><small>'+esc(place.location_text)+'</small><small>'+esc(place.hours_text)+'</small></div></summary>'+
-        '<p><strong>Sample menu</strong></p><ul>'+items.map(item=>'<li>'+esc(item)+'</li>').join("")+'</ul></details>';
+      return `<details ${openStops.has(id)?"open":""} ontoggle="if(this.isConnected) toggleStop(this)" id="${id}">
+        <summary><div><strong>${esc(place.name)}</strong><small>${esc(place.location_text)}</small></div></summary>
+        <p>Check UC Merced Dining for campus food truck hours and locations.</p>
+        <a href="${diningInfo}" target="_blank" rel="noopener">UC Merced food truck information ↗</a>
+      </details>`;
     }).join("");
   } catch (error) {
     console.error("Campus trucks unavailable",error);
@@ -1242,8 +1241,13 @@ function discovery(cards) {
       <p>Menus appear here on days the trucks are selling.</p>
       ${!state.trucksLoaded ? loading : cards(visiting) + Array.from({length:Math.max(0,3-visiting.length)},(_,i) =>
         `<div class="vacancy"><span>Truck ${visiting.length+i+1}</span><span>No menu yet</span></div>`).join("")}
-      <a href="https://dining.ucmerced.edu/node/871">UC Merced food truck information ↗</a>
-    </details><div id="campus-rows"></div>`,
+      <p>Visiting trucks accept cash, credit and debit cards, and Cat Dollars. Meal swipes aren’t accepted.</p>
+      <a href="${diningInfo}" target="_blank" rel="noopener">Visiting truck information ↗</a>
+    </details><div id="campus-rows"></div>
+    <aside class="campus-jump"><div><strong>Bobcat Kitchen</strong>
+      <small>Coffee, cold drinks, deli sandwiches and grab-and-go food</small>
+      <a href="${diningInfo}" target="_blank" rel="noopener">Hours and location at UC Merced Dining ↗</a>
+    </div></aside>`,
     `<div id="area-map" aria-label="Truck locations">Loading map...</div><div id="map-status" role="status"></div><ol id="map-key"></ol><a href="map.html">Open full food map ↗</a>`
   ];
   return `<div class="discovery" ontouchstart="swipeStart=event.touches.length===1?event.touches[0]:null" ontouchcancel="swipeStart=null" ontouchend="finishSwipe(event)">
