@@ -654,6 +654,7 @@ function go(screen) {
   document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
   $("nav-" + screen).classList.add("active");
   if (screen === "menu") loadMenu();
+  if (screen === "orders" && state.vendor) loadOrders();
   render();
 }
 
@@ -702,9 +703,10 @@ function render() {
   }
 
   const vd = state.vendor;
+  // Every tab keeps checking, so a truck editing its menu still sees the badge.
+  loadOrdersOnce();
+  state.pollTimer = setInterval(loadOrders, 8000);
   if (state.screen === "orders") {
-    loadOrdersOnce();
-    state.pollTimer = setInterval(loadOrders, 8000);
     const groups = { placed: "🆕 New — confirm with an ETA", confirmed: "👨‍🍳 In the kitchen", ready: "✅ Ready — waiting for pickup" };
     v.innerHTML = (state.ordersStale ? `<div class="banner">Couldn't refresh orders. This list may be out of date and new orders may be missing. Trying again…</div>` : "") +
       (vd.status !== "approved" ? `<div class="banner">Your truck is <b>${vd.status}</b> — students can't see you until an admin approves it.</div>` : "") +
@@ -781,6 +783,10 @@ function render() {
 let loadedOnce = false;
 function loadOrdersOnce() { if (!loadedOnce) { loadedOnce = true; loadOrders(); } }
 init();
+// Browsers slow timers in a background tab. Check again as soon as it is back.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.user && state.vendor && !state.recovery) loadOrders();
+});
 
 // PWA: register service worker (only works over https — i.e. once hosted on Netlify)
 if ("serviceWorker" in navigator && location.protocol === "https:") {
