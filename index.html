@@ -49,6 +49,17 @@
   .discovery .maploc,.directory a { display:inline-flex; align-items:center; color:#135580; text-decoration:underline; }
   .discovery .truck .pill { background:none; padding:0; color:#536070; }
   .discovery .truck .open { color:#116346; }
+  .discovery .truck { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; }
+  .truck .vendor-photo { width:clamp(80px,25vw,132px); display:block; margin-top:12px; }
+  .truck .vendor-meta { display:grid; justify-items:end; padding-top:12px; }
+  .discovery .menu-entry,.campus-jump { grid-column:1/-1; display:flex; width:100%; align-items:center; justify-content:space-between; border:0; padding:14px 16px; text-align:left; font:700 15px/1.4 system-ui; }
+  .discovery .menu-entry { color:#fff; background:#153757; }
+  .campus-jump { background:#eaf0f5; color:#153757; margin-top:20px; }
+  .campus-jump small { font-weight:400; }
+  .discovery .menu-entry:focus-visible { outline-color:#efbd44; }
+  body:has(.discovery) nav button { font-size:14px; min-height:48px; }
+  body:has(.discovery) nav .ico { display:none; }
+  body:has(.discovery) nav button.active { color:#153757; box-shadow:inset 0 3px #153757; }
   #area-map { height:320px; isolation:isolate; touch-action:pan-y pinch-zoom; }
   #area-map a { min-height:0; display:inline; }
   #area-map .place-pin { background:#153757; color:white; border:2px solid white; border-radius:50%; text-align:center; font:bold 13px/22px system-ui; }
@@ -1225,7 +1236,7 @@ function discovery(cards) {
   const date = new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",timeZone:"America/Los_Angeles"});
   const loading = '<p class="empty" role="status">Loading trucks…</p>';
   const panels = [
-    !state.trucksLoaded ? loading : town.length ? cards(town) : '<p class="empty">No town trucks listed.</p>',
+    !state.trucksLoaded ? loading : town.length ? cards(town) + `<button class="campus-jump" onclick="selectZone('campus'); $('dining').parentElement.open=true; $('dining').focus()"><span>Eating on campus?<small>See the Dining Center lineup</small></span><span aria-hidden="true">→</span></button>` : '<p class="empty">No town trucks listed.</p>',
     `<details ${diningOpen?"open":""} ontoggle="if(this.isConnected) diningOpen=this.open">
       <summary id="dining"><div><strong>Dining Center</strong><small>Scholars Lane · Visiting food trucks</small></div></summary>
       <p>Menus appear here on days the trucks are selling.</p>
@@ -1240,7 +1251,7 @@ function discovery(cards) {
       ${zones.map((key,i) => `<button role="tab" id="tab-${key}" aria-controls="panel-${key}" aria-selected="${zone===key}" tabindex="${zone===key?0:-1}" onclick="selectZone('${key}')">${["In Town","On Campus","Map"][i]}</button>`).join("")}
     </div>
     ${zones.map((key,i) => `<section role="tabpanel" id="panel-${key}" aria-labelledby="tab-${key}" ${zone===key?"":"hidden"}>
-      <time>${date}</time><h2>${["Merced food trucks","Campus food trucks","Truck locations"][i]}</h2>
+      <time>${i===0?"Merced · ":i===1?"UC Merced · ":""}${date}</time><h2>${["In town","On campus","Truck locations"][i]}</h2>
       <div class="directory">${panels[i]}</div></section>`).join("")}
   </div>`;
 }
@@ -1263,8 +1274,11 @@ function render() {
         <div class="card truck ${canOrder(t) ? "" : "unorderable"}" onclick="openTruck('${t.id}')">
           <div><h3><button id="vendor-${t.id}">${esc(t.name)}</button></h3><div class="muted">${esc(t.description || "")}</div>${locationLink(t.default_location)}${breakLeftMs(t) ? `<div class="muted">⏸️ Back in ~${Math.max(1, Math.ceil(breakLeftMs(t) / 60000))} min</div>` : ""}${
             isOrderable(t) && !takesCards(t) ? `<div class="muted">Setting up card payments — menu only for now</div>` : ""}</div>
-          <span class="pill ${canOrder(t) ? "open" : t.is_open ? "soon" : "closed"}">${
+          <div class="vendor-meta"><span class="pill ${canOrder(t) ? "open" : t.is_open ? "soon" : "closed"}">${
             canOrder(t) ? "Open" : !takesCards(t) && t.is_open ? "Menu only" : t.is_open ? "Back soon" : "Closed"}</span>
+            ${t.name === "Daily Dough Pizza" ? '<img class="vendor-photo" src="pies/og-pepperoni.webp" alt="">' : ""}
+          </div>
+          <button class="menu-entry" aria-label="View menu for ${esc(t.name)}">View menu <span aria-hidden="true">→</span></button>
         </div>`).join(""));
     campusRows();
     if (zone === "map") showArea();
