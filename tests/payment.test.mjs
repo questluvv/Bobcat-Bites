@@ -195,7 +195,7 @@ test('every tab sends one shared checkout key; paying again needs a yes and a ne
       localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
       $: () => ({ value: 'Fixture', focus() {} }), isOrderable: () => true, confirm: () => yes, go: (s) => went.push(s),
       state: { truck: { id: 'vendor-fixture' }, cart: [{ menu_item_id: 'item-fixture', modifier_ids: [], qty: 1 }] }, setTimeout,
-      loadOrders: async () => { ctx.state.paidKey = ctx.state.checkoutKey; }, // The list confirms the payment.
+      loadOrders: async () => { ctx.state.paidCheckout = ctx.state.checkoutKey + ' vendor-fixture'; }, // The list confirms the payment.
       stripeApi: async (body) => { sent.push(body.checkout_key); return respond(sent.length); },
     });
     vm.runInContext(fn('checkoutKey') + fn('placeOrder') + 'state.checkoutKey = checkoutKey();', ctx);
