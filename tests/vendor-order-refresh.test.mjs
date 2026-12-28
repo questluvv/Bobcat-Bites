@@ -103,3 +103,35 @@ test('a new order updates the badge without redrawing Menu or My Truck, so typin
     assert.equal(draws.length, want);
   }
 });
+
+test('an empty kitchen is only claimed after a good load', () => {
+  const show = (extra) => {
+    const { ctx } = setup('orders', { ordersShown: 1, ...extra });
+    draw(ctx);
+    return vm.runInContext('$().innerHTML', ctx);
+  };
+  assert.equal(show({}).match(/Nothing here/g).length, 3);
+  for (const bad of [{ ordersStale: true }, { ordersStale: true, ordersShown: 0 }, { ordersShown: 0 }]) assert.doesNotMatch(show(bad), /Nothing here/);
+  assert.equal(show({ ordersStale: true }).match(/There may be orders you can't see/g).length, 3);
+});
+test('an older refund failure does not mark a newer good refund list as out of date', async () => {
+  const { state, waiting, load } = loader();
+  load(); await settle(); waiting[0](order('a')); await settle(); // first check, refunds still waiting
+  load(); await settle(); waiting[2](order('b')); await settle();
+  waiting[3]([{ id: 'good' }]); await settle();
+  waiting[1](null, { message: 'timeout' }); await settle();
+  assert.deepEqual([state.refundsStale, state.refunds[0].id], [false, 'good']);
+});
+test('a password reset during the refund request drops its reply', async () => {
+  const { state, waiting, draws, load } = loader();
+  load(); await settle(); waiting[0](order('a')); await settle();
+  state.recovery = true; waiting[1]([{ id: 'late' }]); await settle();
+  assert.deepEqual([state.refunds.length, draws.length], [0, 0]);
+});
+test('the badge still counts the newer list after an older reply is dropped', async () => {
+  const { waiting, badge, load } = loader();
+  load(); load(); await settle();
+  waiting[1]([{ id: 'x', status: 'placed' }, { id: 'y', status: 'placed' }]); await settle(); waiting[2]([]); await settle();
+  waiting[0]([]); await settle();
+  assert.match(badge.innerHTML, />2</);
+});

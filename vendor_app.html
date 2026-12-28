@@ -730,7 +730,7 @@ function render() {
               ${st === "confirmed" ? `<button class="small b-ready" style="flex:1" onclick="setOrder('${o.id}','ready')">Mark ready 🔔</button><button class="small b-danger" onclick="cancelOrder('${o.id}', true)">Cancel</button>` : ""}
               ${st === "ready" ? `<button class="small b-done" style="flex:1" onclick="setOrder('${o.id}','picked_up')">Picked up ✓</button><button class="small b-danger" onclick="cancelOrder('${o.id}', true)">Cancel</button>` : ""}
             </div>
-          </div>`).join("") : `<div class="empty">Nothing here</div>`);
+          </div>`).join("") : `<div class="empty">${state.ordersStale ? "Couldn't load. There may be orders you can't see." : state.ordersShown ? "Nothing here" : "Loading…"}</div>`);
       }).join("") +
       (state.refundsStale ? `<div class="banner">Couldn't refresh the refund list. It may be out of date or incomplete.</div>` : "") +
       (state.refunds?.length ? `<h2>Refunds not finished</h2>` + state.refunds.map((o) => `
