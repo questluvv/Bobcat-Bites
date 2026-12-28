@@ -384,6 +384,9 @@ function checkoutKey() {
 let clearingAccess = false;
 window.addEventListener("storage", (e) => {
   if (!clearingAccess && (e.key === "bb_device_key" || e.key === null) && e.newValue !== deviceKey) location.reload();
+  // Another tab opened or finished this same checkout. Remember its order, so this tab can look it up.
+  const order = e.key === "bb_checkout_order" && (e.newValue || e.oldValue);
+  if (order && order.split(" ")[0] === state.checkoutKey) state.lastCheckout = order;
 });
 
 let state = { screen: "trucks", trucks: [], trucksLoaded: false, menu: [], truck: null, cart: [], sheet: null, orders: [], pollTimer: null, tickTimer: null, truckTimer: null };
@@ -1037,6 +1040,10 @@ async function placeOrder() {
     location.href = res.url; // off to Stripe Checkout; webhook flips the order to "placed"
   } catch (e) {
     if (e.code === "already_paid") {
+      // The server also answers this for a cancelled order nobody is sure about yet. Only offer
+      // to pay again once the order list confirms the first payment.
+      if (state.paidKey !== details.checkout_key) await Promise.race([loadOrders(), new Promise((done) => setTimeout(done, 8000))]);
+      if (state.paidKey !== details.checkout_key) { state.unsureKey = details.checkout_key; return go("orders"); }
       if (!confirm("You already paid for this order. Do you want to pay for another one?")) return go("orders");
       localStorage.removeItem("bb_checkout_key");
       state.checkoutKey = checkoutKey();
@@ -1110,8 +1117,11 @@ async function loadOrders() {
     const fresh = res.orders || [];
     // Only the server's word that this checkout's order was paid makes the next cart a new
     // order. The return address from Stripe proves nothing.
-    const [usedKey, usedFor] = (localStorage.getItem("bb_checkout_order") ?? "").split(" ");
-    if (usedFor && fresh.some((o) => o.id === usedFor && o.status !== "pending_payment")) {
+    // A cancelled order was paid only if it has a refund: "none" never was, "needs_review" is not sure.
+    const wasPaid = (o) => o.status === "cancelled" ? ["pending", "succeeded", "failed"].includes(o.refund_status) : o.status !== "pending_payment";
+    const [usedKey, usedFor] = (localStorage.getItem("bb_checkout_order") ?? state.lastCheckout ?? "").split(" ");
+    if (usedFor && fresh.some((o) => o.id === usedFor && wasPaid(o))) {
+      state.paidKey = usedKey;
       if (localStorage.getItem("bb_checkout_key") === usedKey) localStorage.removeItem("bb_checkout_key");
       localStorage.removeItem("bb_checkout_order");
     }
@@ -1386,6 +1396,7 @@ function render() {
   if (state.screen === "orders") {
     const canAskNotify = "Notification" in window && Notification.permission === "default";
     v.innerHTML = `<h2>My orders</h2>` +
+      (state.unsureKey && state.unsureKey === state.checkoutKey && state.unsureKey !== state.paidKey ? `<div class="banner warn" role="alert">We're not sure whether that payment went through. Don't pay again yet. <a href="contact.html">Contact us</a> and we'll check.</div>` : "") +
       (state.ordersStale ? `<div class="banner warn">Couldn't refresh your orders. What you see may be out of date. Trying again…</div>` : "") +
       (canAskNotify ? `<div class="banner">🔔 <a href="javascript:void(0)" onclick="requestNotifyPermission()" style="color:inherit;font-weight:700">Turn on notifications</a> to know the moment your order's confirmed or ready.</div>` : "") +
       (state.orders.length ? state.orders.map((o) => {
