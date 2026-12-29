@@ -111,7 +111,7 @@ const sb = supabase.createClient(SUPABASE_URL, KEY);
 // the reset "worked" while the old password still stood.
 const RECOVERY_IN_URL = /[#&?]type=recovery/.test(location.hash + location.search);
 
-let state = { user: null, vendor: null, screen: "orders", orders: [], menu: [], pollTimer: null, recovery: RECOVERY_IN_URL };
+let state = { user: null, vendor: null, screen: "orders", orders: [], menu: [], pollTimer: null, ordersSeq: 0, ordersShown: 0, refundsShown: 0, recovery: RECOVERY_IN_URL };
 const $ = (id) => document.getElementById(id);
 const money = (c) => "$" + (c / 100).toFixed(2);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
@@ -126,14 +126,22 @@ function toast(msg, kind) {
   toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
 }
 
+// Nothing one truck loaded may be shown to the next person who signs in here.
+function setUser(user) {
+  if (user?.id !== state.user?.id) {
+    Object.assign(state, { vendor: null, orders: [], refunds: [], menu: [], ordersStale: false, refundsStale: false });
+    loadedOnce = false;
+  }
+  state.user = user || null;
+}
 async function init() {
   const { data: { session } } = await sb.auth.getSession();
-  state.user = session?.user || null;
+  setUser(session?.user);
   if (state.user) await loadVendor();
   render();
 }
 sb.auth.onAuthStateChange((event, session) => {
-  state.user = session?.user || null;
+  setUser(session?.user);
   // PASSWORD_RECOVERY arrives with a valid session attached. Fall through to the
   // normal "logged in" path and the owner lands in the app with their password
   // unchanged, which is the one outcome a reset flow must never produce.
@@ -191,7 +199,9 @@ async function loadVendor() {
   // Callers can reach here mid auth transition (recovery, sign-out races), where
   // dereferencing a null user takes the whole app down rather than showing a screen.
   if (!state.user) { state.vendor = null; return; }
-  const { data } = await sb.from("vendors").select("*").eq("owner_user_id", state.user.id).maybeSingle();
+  const userId = state.user.id;
+  const { data } = await sb.from("vendors").select("*").eq("owner_user_id", userId).maybeSingle();
+  if (state.user?.id !== userId) return; // Signed out or switched while loading.
   state.vendor = data || null;
 }
 
@@ -291,7 +301,7 @@ async function login() {
     }
   });
 }
-async function logout() { clearInterval(state.pollTimer); await sb.auth.signOut(); state.vendor = null; render(); }
+async function logout() { clearInterval(state.pollTimer); await sb.auth.signOut(); setUser(null); render(); }
 
 // ---------- push notifications ----------
 const VAPID_PUBLIC = "BAJli-voLzABRywn6y_WlUpqNNbEqIHNyKe3BhSCUlujUGtrbcwXmVF_MDDENpGgosF9GSF3FoHciNPv9qMIq5M";
@@ -504,8 +514,15 @@ async function startBreak(min) {
 
 // ---------- menu ----------
 async function loadMenu() {
-  const { data } = await sb.from("menu_items").select("*").eq("vendor_id", state.vendor.id).order("created_at");
-  state.menu = data || []; render();
+  const vendorId = state.vendor?.id;
+  if (!vendorId) return;
+  const { data, error } = await sb.from("menu_items").select("*").eq("vendor_id", vendorId).order("created_at");
+  if (state.vendor?.id !== vendorId) return; // Signed out or switched while loading.
+  if (error) {
+    console.error("[menu] load failed:", error.message);
+    return toast("Couldn't load your menu. Check your connection and try again.", "error");
+  }
+  state.menu = data; render();
 }
 async function addItem() {
   const name = $("m_name").value.trim(), price = Math.round(parseFloat($("m_price").value) * 100), prep = parseInt($("m_prep").value) || 10;
@@ -519,16 +536,41 @@ async function toggleItem(id, val) { await sb.from("menu_items").update({ is_ava
 async function deleteItem(id) { if (!confirm("Delete this item?")) return; const { error } = await sb.from("menu_items").delete().eq("id", id); if (error) toast("Can't delete (already ordered?) — mark unavailable instead.", "error"); loadMenu(); }
 
 // ---------- orders ----------
+const ORDER_COLS = "id,status,refund_status,eta_minutes,pickup_code,total_cents,created_at,confirmed_at,payment_intent_id,students(full_name,phone),order_items(item_name_snapshot,quantity,notes)";
 async function loadOrders() {
-  const { data } = await sb.from("orders")
+  const vendorId = state.vendor?.id;
+  if (!vendorId || state.recovery) return;
+  // Checks can overlap. A slow, older reply must never replace a newer one.
+  const seq = ++state.ordersSeq;
+  const gone = () => state.vendor?.id !== vendorId || state.recovery; // Signed out, switched, or resetting a password.
+  const { data, error: loadError } = await sb.from("orders")
     // payment_intent_id is read so cancelOrder can refuse to "cancel" a paid
     // order without refunding it. Its presence is the only local evidence that
     // money changed hands.
-    .select("id,status,eta_minutes,pickup_code,total_cents,created_at,confirmed_at,payment_intent_id,students(full_name,phone),order_items(item_name_snapshot,quantity,notes)")
+    .select(ORDER_COLS)
     .eq("vendor_id", state.vendor.id)
     .in("status", ["placed", "confirmed", "ready"])
     .order("created_at");
-  state.orders = data || [];
+  if (gone() || seq < state.ordersShown) return;
+  state.ordersShown = seq;
+  if (loadError) {
+    // An outage must never look like an empty kitchen. Keep the last good queue.
+    console.error("[orders] refresh failed:", loadError.message);
+    state.ordersStale = true;
+    if (state.screen === "orders") render();
+    return;
+  }
+  state.ordersStale = false;
+  state.orders = data;
+  // Cancelled orders whose refund is not settled, so someone can act on them.
+  const { data: refunds, error: refundError } = await sb.from("orders").select(ORDER_COLS)
+    .eq("vendor_id", state.vendor.id).eq("status", "cancelled").in("refund_status", ["pending", "failed", "needs_review"])
+    .gt("created_at", new Date(Date.now() - 30 * 86400000).toISOString()).order("created_at", { ascending: false }).limit(20);
+  if (gone() || seq < state.refundsShown) return;
+  state.refundsShown = seq;
+  state.refundsStale = !!refundError;
+  if (refundError) console.error("[orders] refund list failed:", refundError.message);
+  else state.refunds = refunds;
   const n = state.orders.filter((o) => o.status === "placed").length;
   $("orderBadge").innerHTML = n ? `<span class="badge">${n}</span>` : "";
   // Break timer expired → come off pause automatically
@@ -547,78 +589,39 @@ async function loadOrders() {
 // brand-new order is routine and shouldn't nag; scrapping one that's on the
 // grill is a real decision, so that path asks first and says so plainly.
 async function cancelOrder(id, started) {
-  if (started && !confirm("Cancel this order and refund the student in full?\n\nThe food may already be made — you won't be paid for it.")) return;
-  const verb = started ? "cancelled" : "declined";
+  if (started && !confirm("Cancel this order and request a full refund?")) return;
   try {
     const r = await stripeApi({ action: "cancel_order", order_id: id });
-    toast(r.refunded ? `Order ${verb} — $${(r.amount_cents / 100).toFixed(2)} refunded` : `Order ${verb}`);
-    loadOrders();
-    return;
+    toast(r.refunded ? "Order cancelled - refund succeeded" : r.refund_status === "none" ? "Order cancelled - nothing was charged" : "Order cancelled - check refund status in Orders");
   } catch (e) {
-    // Falling through to a plain status write cancels the order WITHOUT
-    // refunding, and notify_status_change then tells the student they were
-    // refunded in full. That is only ever acceptable when there was no payment
-    // to return, so this path has to prove that before taking it.
-    //
-    // The old code asked whether Stripe was configured and treated a failed
-    // question as a "no" — so one flaky request on truck wifi kept a paying
-    // student's money and told them otherwise. An unanswered probe means we do
-    // not know, and not knowing must leave the order exactly as it is.
-    let stripeOn;
-    try { stripeOn = !!(await stripeApi({ action: "status" })).enabled; }
-    catch {
-      return toast("Couldn't reach the server — nothing was changed. Check signal and try again.", "error");
-    }
-    if (stripeOn) return toast("Couldn't refund: " + e.message + " — the order is unchanged.", "error");
-
-    // Stripe says it is off, yet this order carries a payment reference, so
-    // money did change hands under a key that has since been removed. Refunding
-    // it needs a human in the Stripe dashboard; cancelling here would just hide
-    // it and claim a refund that never happened.
-    const order = state.orders.find((o) => o.id === id);
-    if (order?.payment_intent_id) {
-      return toast("This order was paid but card payments are switched off — refund it in Stripe first.", "error");
-    }
+    console.error("[orders] cancel failed for", id, "-", e?.message ?? e);
+    toast("Could not complete cancellation. Refresh and check the order before retrying.", "error");
   }
-  setOrder(id, "cancelled");
+  loadOrders();
 }
 
-// Which statuses an order may legally move FROM. The vendor app writes to the
-// orders table directly, so a button rendered a moment ago can still fire after
-// the row underneath it has changed. Without this guard, sending an ETA on an
-// order that was just declined resurrects it: status goes back to 'confirmed',
-// the DB trigger pushes the student an "Order confirmed" alert, and the truck
-// starts cooking food it has already refunded.
-const ALLOWED_FROM = {
-  confirmed: ["placed"],
-  ready: ["confirmed"],
-  picked_up: ["ready"],
-  cancelled: ["placed", "confirmed", "ready"],
-};
+// Safe to press more than once: the server looks for an existing refund first.
+async function checkRefund(id) {
+  try {
+    const r = await stripeApi({ action: "cancel_order", order_id: id });
+    toast(r.refunded ? "Refund confirmed" : r.refund_status === "pending" ? "Stripe is still processing this refund" : "This refund needs support. Contact Bobcat Bites.", r.refunded ? undefined : "error");
+  } catch (e) {
+    console.error("[refund] check failed for", id, "-", e?.message ?? e);
+    toast("Refund still not confirmed. Try again in a few minutes.", "error");
+  }
+  loadOrders();
+}
 
 async function setOrder(id, status, extra = {}) {
-  const patch = { status, updated_at: new Date().toISOString(), ...extra };
-  if (status === "confirmed") patch.confirmed_at = new Date().toISOString();
-  if (status === "ready") patch.ready_at = new Date().toISOString();
-  if (status === "picked_up") patch.picked_up_at = new Date().toISOString();
-  if (status === "cancelled") patch.cancelled_at = new Date().toISOString();
-  // The .in() makes this a compare-and-set in one statement, so the database
-  // settles the race rather than a read-then-write that can interleave.
-  const from = ALLOWED_FROM[status];
-  // vendor_id is defence in depth, not the boundary — RLS is. But it is free,
-  // and it means a truck can only ever move its OWN orders even if a policy is
-  // later loosened by accident.
-  let q = sb.from("orders").update(patch).eq("id", id);
-  if (state.vendor?.id) q = q.eq("vendor_id", state.vendor.id);
-  if (from) q = q.in("status", from);
-  const { data, error } = await q.select("id");
-  if (error) return toast(error.message, "error");
-  if (from && !data?.length) {
-    toast("That order already moved on — refreshing", "error");
-    return loadOrders();
+  const { error } = await sb.rpc("vendor_transition_order", {
+    p_order_id: id, p_status: status,
+    p_eta_minutes: extra.eta_minutes ?? null,
+  });
+  if (error) {
+    console.error("[orders] could not move", id, "to", status, "-", error.message);
+    toast("Order could not move. Check its status, then retry.", "error");
   }
-  await sb.from("order_status_events").insert({ order_id: id, status, note: extra.eta_minutes ? `ETA ${extra.eta_minutes} min` : null });
-  loadOrders();
+  await loadOrders();
 }
 let etaOrderId = null, etaChoice = null;
 function confirmOrder(id) {
@@ -656,6 +659,7 @@ function go(screen) {
   document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
   $("nav-" + screen).classList.add("active");
   if (screen === "menu") loadMenu();
+  if (screen === "orders" && state.vendor) loadOrders();
   render();
 }
 
@@ -704,11 +708,13 @@ function render() {
   }
 
   const vd = state.vendor;
+  // Every tab keeps checking, so a truck editing its menu still sees the badge.
+  loadOrdersOnce();
+  state.pollTimer = setInterval(loadOrders, 8000);
   if (state.screen === "orders") {
-    loadOrdersOnce();
-    state.pollTimer = setInterval(loadOrders, 8000);
     const groups = { placed: "🆕 New — confirm with an ETA", confirmed: "👨‍🍳 In the kitchen", ready: "✅ Ready — waiting for pickup" };
-    v.innerHTML = (vd.status !== "approved" ? `<div class="banner">Your truck is <b>${vd.status}</b> — students can't see you until an admin approves it.</div>` : "") +
+    v.innerHTML = (state.ordersStale ? `<div class="banner">Couldn't refresh orders. This list may be out of date and new orders may be missing. Trying again…</div>` : "") +
+      (vd.status !== "approved" ? `<div class="banner">Your truck is <b>${vd.status}</b> — students can't see you until an admin approves it.</div>` : "") +
       (!vd.is_open ? `<div class="banner">You're marked <b>closed</b> — open up in My Truck to receive orders.</div>` : "") +
       (vd.is_open && vd.orders_paused ? `<div class="banner">⏸️ On break — students see "Back soon"${vd.paused_until ? ` and orders reopen ~${new Date(vd.paused_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. Resume early in My Truck.</div>` : "") +
       Object.entries(groups).map(([st, label]) => {
@@ -718,13 +724,22 @@ function render() {
             <div class="row"><h3>${esc(o.students?.full_name || "Student")} · ${money(o.total_cents)}</h3><span class="code">${esc(o.pickup_code || "")}</span></div>
             <div class="muted">${new Date(o.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${o.students?.phone ? " · 📱 " + esc(o.students.phone) : ""}${o.eta_minutes ? " · ETA " + o.eta_minutes + " min" : ""}</div>
             ${(o.order_items || []).map((i) => `<div class="item"><b>${i.quantity}×</b> ${esc(i.item_name_snapshot)}${i.notes ? `<div class="muted">📝 ${esc(i.notes)}</div>` : ""}</div>`).join("")}
+            ${o.refund_status === "needs_review" ? `<div class="banner">Stripe shows a refund on this order. Check with Bobcat Bites before making it.</div>` : ""}
             <div class="row" style="margin-top:10px">
               ${st === "placed" ? `<button class="small b-confirm" style="flex:1" onclick="confirmOrder('${o.id}')">Confirm + set ETA</button><button class="small b-danger" onclick="cancelOrder('${o.id}')">Decline</button>` : ""}
               ${st === "confirmed" ? `<button class="small b-ready" style="flex:1" onclick="setOrder('${o.id}','ready')">Mark ready 🔔</button><button class="small b-danger" onclick="cancelOrder('${o.id}', true)">Cancel</button>` : ""}
               ${st === "ready" ? `<button class="small b-done" style="flex:1" onclick="setOrder('${o.id}','picked_up')">Picked up ✓</button><button class="small b-danger" onclick="cancelOrder('${o.id}', true)">Cancel</button>` : ""}
             </div>
-          </div>`).join("") : `<div class="empty">Nothing here</div>`);
-      }).join("");
+          </div>`).join("") : `<div class="empty">${state.ordersStale ? "Couldn't load. There may be orders you can't see." : state.ordersShown ? "Nothing here" : "Loading…"}</div>`);
+      }).join("") +
+      (state.refundsStale ? `<div class="banner">Couldn't refresh the refund list. It may be out of date or incomplete.</div>` : "") +
+      (state.refunds?.length ? `<h2>Refunds not finished</h2>` + state.refunds.map((o) => `
+          <div class="card">
+            <div class="row"><h3>${esc(o.students?.full_name || "Student")} · ${money(o.total_cents)}</h3></div>
+            <div class="muted">${{ pending: "Cancelled. The refund isn't confirmed yet.", failed: "The refund didn't go through. Contact Bobcat Bites.",
+              needs_review: "This refund needs a person to check it. Contact Bobcat Bites." }[o.refund_status]}</div>
+            <button class="small b-confirm" style="margin-top:10px" onclick="checkRefund('${o.id}')">${o.refund_status === "pending" ? "Retry refund" : "Check again"}</button>
+          </div>`).join("") : "");
   }
 
   if (state.screen === "menu") {
@@ -773,6 +788,10 @@ function render() {
 let loadedOnce = false;
 function loadOrdersOnce() { if (!loadedOnce) { loadedOnce = true; loadOrders(); } }
 init();
+// Browsers slow timers in a background tab. Check again as soon as it is back.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.user && state.vendor && !state.recovery) loadOrders();
+});
 
 // PWA: register service worker (only works over https — i.e. once hosted on Netlify)
 if ("serviceWorker" in navigator && location.protocol === "https:") {
@@ -780,3 +799,4 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 }</script>
 </body>
 </html>
+

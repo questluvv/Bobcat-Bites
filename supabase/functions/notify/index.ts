@@ -204,11 +204,29 @@ Deno.serve(async (req: Request) => {
     if (!subscription?.endpoint) return json({ error: "subscription with endpoint required" }, 400);
 
     if (unsubscribe) {
-      await db.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint);
-      return json({ ok: true, removed: true });
+      const { data: gone, error } = await db.from("push_subscriptions").delete()
+        .eq("endpoint", subscription.endpoint).eq("device_key", device_key).select("id");
+      if (error) {
+        console.error("[subscribe] remove failed:", error.message);
+        return json({ error: "Couldn't remove the subscription" }, 500);
+      }
+      // False when it belongs to someone else, such as a truck using this same
+      // browser. The app must then leave the browser's subscription alone.
+      return json({ ok: true, removed: gone.length > 0 });
     }
 
-    await db.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint);
+    // A browser has one endpoint for both apps. Never take it from a truck: that
+    // would silently stop its new-order alerts.
+    const { data: truck, error: truckError } = await db.from("push_subscriptions").select("id")
+      .eq("endpoint", subscription.endpoint).not("vendor_id", "is", null).maybeSingle();
+    if (truckError) {
+      console.error("[subscribe] lookup failed:", truckError.message);
+      return json({ error: "Couldn't save the subscription" }, 500);
+    }
+    if (truck) return json({ ok: true, subscribed: false });
+    const { error: clearError } = await db.from("push_subscriptions").delete()
+      .eq("endpoint", subscription.endpoint).is("vendor_id", null);
+    if (clearError) console.error("[subscribe] clearing the old row failed:", clearError.message);
     const { error } = await db.from("push_subscriptions").insert({
       device_key: device_key ?? null,
       vendor_id: vendor_id ?? null,
@@ -259,7 +277,7 @@ Deno.serve(async (req: Request) => {
     const { customer_phone, message, admin_device_keys } = payload as {
       customer_phone?: string; message?: string; admin_device_keys?: string[];
     };
-    if (!message) return json({ ok: true, sent: 0, error: "missing message" });
+    if (!message) return json({ ok: false, sent: 0, error: "missing message" }, 400);
 
     const result: Record<string, unknown> = { ok: true };
 
@@ -267,10 +285,11 @@ Deno.serve(async (req: Request) => {
     try {
       const keys = Array.isArray(admin_device_keys) ? admin_device_keys.filter(Boolean) : [];
       if (keys.length) {
-        const { data: subs } = await db.from("push_subscriptions").select("id,subscription").in("device_key", keys);
+        const { data: subs, error } = await db.from("push_subscriptions").select("id,subscription").in("device_key", keys);
+        if (error) throw new Error(error.message);
         if (subs?.length) {
           const r = await pushToSubscriptions(subs, {
-            title: "⚠️ Bobcat Bites: stuck payment",
+            title: "⚠️ Bobcat Bites: payment problem",
             body: message,
             tag: "bb-admin-alert",
             url: "./index.html",
@@ -307,6 +326,8 @@ Deno.serve(async (req: Request) => {
     }
 
     console.log("[admin_alert]", JSON.stringify(result), "|", message);
+    // Say so when nobody was reached, so the caller can tell and try again.
+    if (!result.push_sent && !result.sms_queued) return json({ ...result, ok: false, error: "Alert was not delivered" }, 502);
     return json(result);
   }
 
@@ -338,12 +359,33 @@ Deno.serve(async (req: Request) => {
       // nonsense — so only an order with a payment behind it gets the message.
       // refunds.html promises the refund is automatic; this is how they hear that
       // it happened, since a card refund takes days to surface on a statement.
-      const { data: o } = await db.from("orders").select("payment_intent_id").eq("id", order_id ?? "").maybeSingle();
+      const { data: o, error: lookupError } = await db.from("orders").select("payment_intent_id,refund_status").eq("id", order_id ?? "").maybeSingle();
+      if (lookupError) {
+        // Not the same as "never paid": say it failed instead of skipping quietly.
+        console.error("[notify] cancelled-order lookup failed for", order_id, "-", lookupError.message);
+        return json({ error: "Order lookup failed" }, 500);
+      }
       if (!o?.payment_intent_id) {
         return json({ ok: true, sent: 0, note: "cancelled before payment — nothing to tell the student" });
       }
-      title = "Order cancelled — refunded 💳";
-      message = `Bobcat Bites couldn't complete your order${pickup_code ? ` (code ${pickup_code})` : ""}. You've been refunded in full — it can take 5-10 business days to appear on your card.`;
+      // The refund runs right after this. If it has already settled, its own
+      // message below covers it, so do not follow it with an older one.
+      if (o.refund_status === "succeeded" || o.refund_status === "failed") {
+        return json({ ok: true, sent: 0, note: "refund already settled - covered by the refund message" });
+      }
+      title = "Order cancelled";
+      message = "Your Bobcat Bites order was cancelled. Your refund isn't confirmed yet. We'll tell you when it is.";
+      fallbackTemplate = "sms_order_confirmation";
+    }
+
+    // Sent by the stripe function once the refund result is recorded.
+    else if (new_status === "refund_succeeded") {
+      title = "Refund sent 💳";
+      message = "Your Bobcat Bites order was cancelled and refunded in full. It can take 5-10 business days to appear on your card.";
+      fallbackTemplate = "sms_order_confirmation";
+    } else if (new_status === "refund_failed") {
+      title = "Your refund needs attention";
+      message = "Your Bobcat Bites order was cancelled, but the refund didn't go through. Please contact support so we can fix it.";
       fallbackTemplate = "sms_order_confirmation";
     }
 
@@ -388,15 +430,15 @@ Deno.serve(async (req: Request) => {
 
     const to = toE164US(customer_phone);
     if (!to) {
-      console.error("[sms] unusable phone for order", order_id, "raw:", customer_phone);
+      console.error("[sms] unusable destination");
       result.sms_sent = 0;
-      result.sms_error = `unusable phone number: ${customer_phone ?? "(none)"}`;
+      result.sms_error = "unusable destination";
       return json(result);
     }
     try {
       const r = await sendTwilioSMS(to, message, fallbackTemplate);
       result.sms_sent = 1;
-      result.sms_to = to;
+      // Do not include customer phone numbers in diagnostic responses.
       result.sms_mode = r.mode;
     } catch (e: any) {
       console.error("[sms] failed for order", order_id, "status", new_status, "-", e?.message ?? e);
@@ -429,3 +471,4 @@ Deno.serve(async (req: Request) => {
   });
   return json({ ok: true, sent: r.sent, errors: r.errors.length ? r.errors : undefined });
 });
+
