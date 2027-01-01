@@ -5,37 +5,60 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bobcat Bites — Admin</title>
 <style>
-  :root { --blue:#1a73e8; --blue-dark:#135cc0; --blue-light:#e8f1fd; --blue-line:#d4e4f9; --red:#e5484d; --red-light:#fdecec; --muted:#64748b; }
+  :root { --blue:#153757; --blue-dark:#153757; --blue-light:#eaf0f5; --blue-line:#ccd5dc; --red:#8f2328; --red-light:#fbeeee; --muted:#516575; }
   * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
-  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#f6f9fd; color:#17222e; }
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#fff; color:#153757; }
   header { background:#fff; color:var(--blue-dark); padding:14px 18px; border-bottom:1px solid var(--blue-line); } header h1 { font-size:18px; } header span { color:var(--red); }
   main { max-width:560px; margin:0 auto; padding:16px; }
   .card { background:#fff; border-radius:16px; padding:16px; margin-bottom:12px; box-shadow:0 1px 2px rgba(23,58,110,.06), 0 4px 14px rgba(23,58,110,.05); border:1px solid #eaf1fa; }
-  input { width:100%; padding:12px; border:1px solid var(--blue-line); border-radius:10px; font-size:15px; margin-bottom:10px; transition:border-color .15s, box-shadow .15s; }
+  input { width:100%; padding:12px; border:1px solid var(--blue-line); border-radius:10px; font-size:16px; margin-bottom:10px; transition:border-color .15s, box-shadow .15s; }
   input:focus { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px rgba(26,115,232,.15); }
   button.primary { width:100%; background:var(--blue); color:#fff; border:none; border-radius:12px; padding:14px; font-weight:700; font-size:15px; cursor:pointer; transition:transform .1s; box-shadow:0 3px 10px rgba(26,115,232,.25); }
   button.primary:active { transform:scale(.97); }
-  button.small { padding:8px 14px; border-radius:9px; border:none; font-weight:700; font-size:13px; cursor:pointer; transition:transform .1s; }
+  button.small { min-height:44px; padding:8px 14px; border-radius:9px; border:none; font-weight:700; font-size:13px; cursor:pointer; transition:transform .1s; }
   button.small:active { transform:scale(.94); }
-  .approve { background:var(--blue-light); color:var(--blue-dark); } .suspend { background:var(--red-light); color:var(--red); } .pend { background:#eef2f7; color:var(--muted); }
+  .approve { background:var(--blue-light); color:var(--blue-dark); } .suspend { background:var(--red-light); color:#b3261e; } .pend { background:#eef2f7; color:var(--muted); }
   .pill { font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; }
   .pill.pending { background:#eef2f7; color:var(--muted); } .pill.approved { background:var(--blue-light); color:var(--blue-dark); } .pill.suspended { background:var(--red-light); color:var(--red); }
   .muted { color:var(--muted); font-size:13px; }
   .row { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
   h3 { font-size:15px; }
+  .problem::first-letter { text-transform:uppercase; }
+  .next { font-size:14px; margin-top:6px; }
+  .alert { background:var(--red-light); color:#b3261e; border-radius:10px; padding:10px 12px; font-size:14px; font-weight:600; margin-bottom:10px; }
   .gate { min-height:calc(100vh - 110px); display:flex; align-items:center; }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(12px); background:#17222e; color:#fff; padding:12px 18px; border-radius:12px; font-size:14px; font-weight:600; box-shadow:0 8px 24px rgba(0,0,0,.2); opacity:0; transition:opacity .2s, transform .2s; z-index:100; max-width:86%; text-align:center; pointer-events:none; }
   .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
-  .toast.error { background:var(--red); }
+  .toast.error { background:#b3261e; }
+  /* The Classic look, with the student homepage's colours: navy, serif headings,
+     square corners, thin rules. */
+  header { border-top:4px solid #153757; padding:8px 16px; } header h1 span { color:inherit; }
+  h2 { font:normal 24px/1.2 Georgia,serif; }
+  .card { border:0; border-top:2px solid #153757; border-radius:0; box-shadow:none; padding:12px 0; overflow-wrap:anywhere; }
+  .banner, .alert, input, textarea, button.primary, button.ghost, button.small, .sheet, .eta-chip, .code, .toast, .toggle, .toggle::after { border-radius:0; }
+  button.primary { box-shadow:none; min-height:48px; }
+  button.small { font-size:14px; }
+  input, textarea { border-color:#6b7d8c; }
+  input:focus, textarea:focus { border-color:#153757; box-shadow:0 0 0 2px #153757; }
+  .pill, .pill.pending, .pill.approved, .pill.suspended { background:none; padding:0; font-size:13px; color:#516575; }
+  .pill::first-letter { text-transform:uppercase; }
+  .pill.approved { color:#116346; } .pill.suspended { color:#8f2328; }
+  .toast.error { background:#8f2328; }
+  :focus-visible { outline:3px solid #b34d00; outline-offset:2px; }
+  main { max-width:760px; }
+  h3 { font-size:17px; } main > h3, main > .row > h3, .gate h3 { font:normal 24px/1.2 Georgia,serif; }
+  .next { line-height:1.45; }
+  .approve { background:#153757; color:#fff; } .suspend { background:#fff; border:1.5px solid #8f2328 !important; color:#8f2328; } .pend { background:#eaf0f5; color:#153757; }
 </style>
 </head>
 <body>
-<header><h1>🛡️ Bobcat <span>Bites</span> · Admin</h1></header>
+<header><h1>Bobcat <span>Bites</span> · Admin</h1></header>
 <main id="view"></main>
 <script>
 const API = "https://gqwihtfjmxqxkzssnsrk.supabase.co/functions/v1/api";
 const KEY = "sb_publishable_3H-dZcAz2r7pDnGmxMJh1w_efPN7ZVd";
 let pin = sessionStorage.getItem("bb_admin_pin") || "";
+let gateMsg = ""; // Stays on the PIN screen until the next try; a toast is gone in seconds.
 let vendors = [], refundProblems = [], refundProblemCount = 0;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
@@ -47,7 +70,7 @@ function toast(msg, kind) {
   el.textContent = msg;
   el.className = "toast show" + (kind === "error" ? " error" : "");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
+  toastTimer = setTimeout(() => el.classList.remove("show"), kind === "error" ? 6000 : 2800);
 }
 
 // Errors carry enough shape for the caller to tell "wrong PIN" apart from "the
@@ -62,7 +85,7 @@ async function api(payload) {
     r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", apikey: KEY, Authorization: "Bearer " + KEY }, body: JSON.stringify(payload) });
   } catch (cause) {
     console.error("[admin] fetch never completed for", API, "— CORS block or no network:", cause);
-    const err = new Error("Can't reach the server — check you're on bobcat-bites.com and online.");
+    const err = new Error("Can't reach Bobcat Bites. This is not about your PIN. Check your signal, then try again.");
     err.kind = "network";
     throw err;
   }
@@ -71,21 +94,23 @@ async function api(payload) {
     const err = new Error(j.error || `Request failed (${r.status})`);
     err.kind = "http";
     err.status = r.status;
-    if (typeof j.retryAfter === "number") err.retryAfter = j.retryAfter;
+    // The wait only comes inside the sentence today: "Try again in 1800s."
+    err.retryAfter = typeof j.retryAfter === "number" ? j.retryAfter : Number(/in (\d+)s/.exec(j.error)?.[1]) || undefined;
     console.error("[admin] API error", r.status, j);
     throw err;
   }
   return j;
 }
 
-// The server allows 5 admin attempts per 10 minutes and then locks the IP out
-// for 30. It reports the wait inside the error string; if it ever also sends a
-// numeric retryAfter, prefer that and say it in minutes.
+// The server allows 5 admin requests per 10 minutes and then locks the IP out
+// for 30. It counts every request, not only wrong PINs, so this page sends as
+// few as it can.
 function failureMessage(e) {
   if (e.status === 429 && typeof e.retryAfter === "number") {
-    const mins = Math.ceil(e.retryAfter / 60);
-    return `Too many attempts — locked out for about ${mins} minute${mins === 1 ? "" : "s"}.`;
+    const at = new Date(Date.now() + e.retryAfter * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return `Locked for now. Even the right PIN won't work until about ${at}. Wait, then try once.`;
   }
+  if (e.status === 401) return "Wrong PIN. Check it before you try again, so you don't get locked out.";
   return e.message;
 }
 
@@ -106,7 +131,7 @@ async function unlock() {
     await load();
     sessionStorage.setItem("bb_admin_pin", pin);
   } catch (e) {
-    toast(failureMessage(e), "error");
+    gateMsg = failureMessage(e);
     pin = "";
     sessionStorage.removeItem("bb_admin_pin");
     render(); // rebuild the gate; without this the old markup stays, holding a
@@ -117,25 +142,40 @@ async function unlock() {
 }
 async function load() {
   const res = await api({ action: "admin_list", pin });
-  vendors = res.vendors; refundProblems = res.refund_problems; refundProblemCount = res.refund_problem_count; render();
+  vendors = res.vendors; refundProblems = res.refund_problems; refundProblemCount = res.refund_problem_count; gateMsg = ""; render();
+}
+async function refresh() {
+  try { await load(); toast("Up to date"); }
+  catch (e) { failed(e); }
+}
+function failed(e) {
+  // A 401 here means the session PIN is no longer good. Staying on the vendor
+  // list would leave every button silently failing, so drop back to the gate.
+  if (e.status === 401) { gateMsg = failureMessage(e); pin = ""; sessionStorage.removeItem("bb_admin_pin"); return render(); }
+  // A refused request changed nothing. A lost reply might have, so don't claim either way.
+  toast((e.status === 429 ? "Nothing changed. " : "Not confirmed. Tap Refresh to see. ") + failureMessage(e), "error");
 }
 async function setStatus(id, status) {
   try {
     await api({ action: "admin_set_status", pin, vendor_id: id, status });
-    await load();
-  } catch (e) {
-    toast(failureMessage(e), "error");
-    // A 401 here means the session PIN is no longer good. Staying on the vendor
-    // list would leave every button silently failing, so drop back to the gate.
-    if (e.status === 401) { pin = ""; sessionStorage.removeItem("bb_admin_pin"); render(); }
-  }
+    // Saved. Update the list here: loading it again would use up another of the five.
+    vendors = vendors.map((x) => x.id === id ? { ...x, status } : x);
+    render(); toast("Saved: " + status);
+  } catch (e) { failed(e); }
+}
+function togglePin() {
+  const i = $("pin"), show = i.type === "password";
+  i.type = show ? "text" : "password"; $("pinToggle").textContent = show ? "Hide" : "Show";
 }
 
 function render() {
   const v = $("view");
   if (!pin) {
     v.innerHTML = `<div class="gate"><form class="card" style="width:100%" onsubmit="event.preventDefault();unlock()"><h3 style="margin-bottom:10px">Enter admin PIN</h3>
-      <input id="pin" type="password" inputmode="numeric" placeholder="PIN" autofocus>
+      ${gateMsg ? `<div class="alert" role="alert">${esc(gateMsg)}</div>` : ""}
+      <div style="position:relative"><input id="pin" type="password" inputmode="numeric" placeholder="PIN" aria-label="Admin PIN" autofocus style="padding-right:70px">
+      <button id="pinToggle" class="small" type="button" onclick="togglePin()" style="position:absolute;right:4px;top:0;background:none;color:var(--blue)">Show</button></div>
+      <p class="muted" style="margin-bottom:10px">You get 5 requests in 10 minutes. The sixth locks this page for 30 minutes. Unlock, Refresh and each status change use one. Opening the page uses one only if this tab still has your PIN saved.</p>
       <button id="unlockBtn" class="primary" type="submit">Unlock</button></form></div>`;
     return;
   }
@@ -144,27 +184,40 @@ function render() {
   const card = (x) => `<div class="card">
       <div class="row"><h3>${esc(x.name)}</h3><span class="pill ${x.status}">${x.status}</span></div>
       <div class="muted">${esc(x.description || "")}</div>
-      <div class="muted">📍 ${esc(x.default_location || "—")} · 📱 ${esc(x.contact_phone || "—")} · ✉️ ${esc(x.contact_email || "—")}</div>
+      <div class="muted">${esc(x.default_location || "No location")} · ${esc(x.contact_phone || "No phone")} · ${esc(x.contact_email || "No email")}</div>
       <div class="muted">Signed up ${new Date(x.created_at).toLocaleDateString()}</div>
       <div class="row" style="margin-top:10px">
         ${x.status !== "approved" ? `<button class="small approve" onclick="setStatus('${x.id}','approved')">Approve ✓</button>` : ""}
         ${x.status !== "suspended" ? `<button class="small suspend" onclick="setStatus('${x.id}','suspended')">Suspend</button>` : ""}
         ${x.status !== "pending" ? `<button class="small pend" onclick="setStatus('${x.id}','pending')">Set pending</button>` : ""}
       </div></div>`;
+  // What to do about each problem in the refund_problems view. Unknown ones still show.
+  // Anything that could end in sending money starts with what was already sent.
+  const checkDown = (refundProblems || []).some((p) => /^scheduled refund check/.test(p.problem));
+  const look = "First open this payment in Stripe. See which refunds were already made and how much is still owed. ";
+  const byHand = "A refund made by hand in Stripe leaves the truck's share and our fee where they are unless you tick those boxes. So tick those boxes only for what has not come back.";
+  const next = (p) => p === "scheduled refund check is not set up" ? "The automatic check was never set up. This list may be missing problems. Don't count on the app to retry refunds by itself."
+    : /^scheduled refund check/.test(p) ? "No successful check in the last hour. It may be late, or it may have stopped. Until it works again, this list may be missing problems. Don't count on the app to retry refunds by itself."
+    : p === "refund pending too long" ? look + (checkDown ? "The automatic check is not working right now, so don't count on the app to try again. " : "The app should try again by itself. ") + "Don't send another refund while one is pending."
+    : p === "refund failed" ? look + "The app will not send it again. The student may still be owed the full amount. Check whether the truck's share and our fee have come back to Bobcat Bites. It can be both, one or neither. " + byHand
+    : p === "refund needs_review" ? look + "The app and Stripe don't match, or the app can't tell. Never send more than what is still owed. " + byHand
+    : /^truck share or fee/.test(p) ? "The student's refund went through. Don't send it again. The truck's share or our fee may not have come back to Bobcat Bites. That happens when a refund is made by hand without ticking those boxes. Check both in Stripe."
+    : /^refund matches/.test(p) ? "Stripe made a refund the app could not tie to one order. Find it in Stripe by amount and time. Don't send another refund until you know which order it was for." : "";
   // null means the list failed to load, which must not look like "no problems".
   const problems = !refundProblems ? `<div class="card"><h3>Refunds</h3><div class="muted">Couldn't load refund problems. Tap Refresh, and check Stripe if this continues.</div></div>`
     : refundProblems.length ? `<h3 style="margin:6px 0">Refund problems (${refundProblemCount}${refundProblemCount > refundProblems.length ? `, showing the first ${refundProblems.length}` : ""})</h3>` + refundProblems.map((p) => `<div class="card">
-      <div class="row"><b>${esc(p.problem)}</b><span>$${(p.amount_cents / 100).toFixed(2)}</span></div>
-      <div class="muted">${p.order_id ? "Order " + esc(p.order_id) + " · " : ""}since ${new Date(p.since).toLocaleString()}</div></div>`).join("") : "";
-  v.innerHTML = problems + `<div class="row" style="margin-bottom:10px"><h3>Vendors (${vendors.length})</h3><button class="small pend" onclick="load()">↻ Refresh</button></div>
-    ${pending.length ? `<h3 style="margin:6px 0">⏳ Awaiting approval (${pending.length})</h3>` + pending.map(card).join("") : ""}
+      <div class="row"><b class="problem" style="flex:1">${esc(p.problem.replace("needs_review", "needs a person to check it"))}</b>${p.amount_cents ? `<span>$${(p.amount_cents / 100).toFixed(2)}</span>` : ""}</div>
+      <div class="next">${next(p.problem)}</div>
+      <div class="muted">${p.order_id ? "Order " + esc(p.order_id) + " · " : ""}${/^scheduled/.test(p.problem) ? "last worked" : "since"} ${p.since ? new Date(p.since).toLocaleString() : "never"}</div></div>`).join("") : "";
+  v.innerHTML = problems + `<div class="row" style="margin-bottom:10px"><h3>Vendors (${vendors.length})</h3><button class="small pend" onclick="refresh()">↻ Refresh</button></div>
+    ${pending.length ? `<h3 style="margin:6px 0">Awaiting approval (${pending.length})</h3>` + pending.map(card).join("") : ""}
     ${rest.map(card).join("") || '<div class="card muted">No vendors yet.</div>'}`;
 }
 if (pin) load().catch((e) => {
   // Restoring a stored PIN can fail for two very different reasons; a silent
   // reset to the gate makes an outage look like an expired session.
   console.warn("[admin] stored PIN did not restore the session:", e.message, e);
-  if (e.kind === "network") toast(e.message, "error");
+  gateMsg = failureMessage(e);
   pin = "";
   sessionStorage.removeItem("bb_admin_pin");
   render();

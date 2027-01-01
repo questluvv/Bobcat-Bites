@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bobcat Bites</title>
 <link rel="manifest" href="manifest-student.webmanifest">
 <meta name="theme-color" content="#ffffff">
@@ -17,14 +17,17 @@
   body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); padding-bottom:84px; }
   header { background:#fff; color:var(--ink); padding:16px 20px; position:sticky; top:0; z-index:10; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--blue-line); }
   header h1 { font-size:20px; color:var(--blue-dark); display:flex; align-items:center; gap:8px; } header h1 span { color:var(--red); }
+  html { scroll-padding:90px 0 60px; } /* Keyboard focus never lands under the header or bottom bar. */
   main { max-width:520px; margin:0 auto; padding:16px; }
   .card { background:var(--card); border-radius:16px; padding:16px; margin-bottom:12px; box-shadow:0 1px 2px rgba(23,58,110,.06), 0 4px 14px rgba(23,58,110,.05); border:1px solid #eaf1fa; }
   .truck { display:flex; justify-content:space-between; align-items:center; cursor:pointer; transition:transform .1s; }
   .truck:active { transform:scale(.99); }
   body:has(.discovery) { background:white; }
-  body:has(.discovery) header { border-top:4px solid #153757; }
-  body:has(.discovery) header :is(h1,span,.bobcat) { color:#153757; }
-  body:has(.discovery) .tail { animation:none; }
+  /* The Classic look, on every screen except a truck's own themed menu. */
+  body:not(.themed) { --blue:#153757; --blue-dark:#153757; --blue-light:#eaf0f5; --blue-line:#ccd5dc; --red:#b53338; --bg:#fff; --ink:#153757; --muted:#516575; }
+  body:not(.themed) header { border-top:4px solid #153757; }
+  body:not(.themed) header :is(h1,span,.bobcat) { color:#153757; }
+  body:not(.themed) .tail { animation:none; }
   main:has(.discovery) { padding:0; max-width:none; }
   .discovery { color:#153757; min-height:68vh; overflow-wrap:anywhere; touch-action:pan-y pinch-zoom; }
   .zones { display:grid; grid-template-columns:repeat(3,1fr); background:#153757; }
@@ -57,9 +60,9 @@
   .campus-jump { background:#eaf0f5; color:#153757; margin-top:20px; }
   .campus-jump small { font-weight:400; }
   .discovery .menu-entry:focus-visible { outline-color:#efbd44; }
-  body:has(.discovery) nav button { font-size:14px; min-height:48px; }
-  body:has(.discovery) nav .ico { display:none; }
-  body:has(.discovery) nav button.active { color:#153757; box-shadow:inset 0 3px #153757; }
+  body:not(.themed) nav button { font-size:14px; min-height:48px; }
+  body:not(.themed) nav .ico { display:none; }
+  body:not(.themed) nav button.active { color:#153757; box-shadow:inset 0 3px #153757; }
   #area-map { height:320px; isolation:isolate; touch-action:pan-y pinch-zoom; }
   #area-map a { min-height:0; display:inline; }
   #area-map .place-pin { background:#153757; color:white; border:2px solid white; border-radius:50%; text-align:center; font:bold 13px/22px system-ui; }
@@ -133,7 +136,7 @@
   button.primary:disabled { opacity:.4; }
   button.primary:not(:disabled):active { transform:scale(.97); }
   button.link { background:none; border:none; color:var(--blue); font-weight:600; font-size:14px; cursor:pointer; padding:0 0 10px; }
-  input { width:100%; padding:12px; border:1px solid var(--blue-line); border-radius:10px; font-size:15px; margin-bottom:10px; background:#fff; transition:border-color .15s, box-shadow .15s; }
+  input { width:100%; padding:12px; border:1px solid var(--blue-line); border-radius:10px; font-size:16px; margin-bottom:10px; background:#fff; transition:border-color .15s, box-shadow .15s; }
   input:focus { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px rgba(26,115,232,.15); }
   .qty button:not(:disabled):active { transform:scale(.92); }
   .toast { position:fixed; left:50%; bottom:94px; transform:translateX(-50%) translateY(12px); background:var(--ink); color:#fff; padding:12px 18px; border-radius:12px; font-size:14px; font-weight:600; box-shadow:0 8px 24px rgba(0,0,0,.2); opacity:0; transition:opacity .2s, transform .2s; z-index:100; max-width:86%; text-align:center; pointer-events:none; }
@@ -257,13 +260,14 @@
   .sheet .grp .req { color:var(--red); }
   .opt { display:flex; align-items:center; justify-content:space-between; gap:10px;
     border:1px solid var(--blue-line); border-radius:12px; padding:12px 14px; margin-bottom:8px;
-    cursor:pointer; touch-action:manipulation; background:#fff; }
+    cursor:pointer; touch-action:manipulation; background:#fff; width:100%; min-height:48px; font:inherit; color:inherit; text-align:left; }
+  .opt:focus-visible, .choose:focus-visible, .sheet .close:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
   .opt.sel { border-color:var(--blue); background:var(--blue-light); }
   .opt.optdim { opacity:.45; }
   .disclaimer { font-size:12.5px; line-height:1.4; color:var(--muted); background:var(--blue-light);
     border:1px solid var(--blue-line); border-radius:10px; padding:9px 11px; margin:2px 0 6px; }
   [data-vendor-theme="daily-dough"] .disclaimer { background:rgba(255,228,225,.08); border-color:var(--dd-line); color:var(--dd-cream-dim); }
-  .opt .lab { font-weight:600; }
+  .opt .lab { font-weight:600; display:flex; align-items:center; gap:10px; }
   .opt .pr { font-variant-numeric:tabular-nums; color:var(--muted); font-weight:700; }
   .opt .box { width:22px; height:22px; border-radius:6px; border:2px solid var(--blue-line); flex:none; display:grid; place-items:center; font-size:14px; color:#fff; }
   .opt .box.radio { border-radius:50%; }
@@ -271,7 +275,7 @@
   .sheet-actions { display:flex; align-items:center; gap:12px; margin-top:18px; }
   .sheet-actions .qty { flex:none; }
   .sheet-actions .primary { flex:1; margin:0; }
-  .sheet .close { float:right; background:none; border:none; font-size:24px; line-height:1; color:var(--muted); cursor:pointer; padding:0 4px; }
+  .sheet .close { float:right; background:none; border:none; font-size:24px; line-height:1; color:var(--muted); cursor:pointer; min-width:44px; min-height:44px; margin:-10px -10px 0 0; }
   [data-vendor-theme="daily-dough"] .sheet { background:var(--dd-bg); border:1px solid var(--dd-line); }
   [data-vendor-theme="daily-dough"] .sheet h3 { color:var(--dd-cream); }
   [data-vendor-theme="daily-dough"] .sheet .sub, [data-vendor-theme="daily-dough"] .sheet .grp { color:var(--dd-cream-dim); }
@@ -290,6 +294,52 @@
   @media (prefers-reduced-motion: reduce) {
     .qty button, button.primary { transition:none; }
   }
+  /* Menu, checkout, My Orders and the options sheet in the homepage's Classic look. */
+  .classic main { max-width:760px; padding:20px; overflow-wrap:anywhere; }
+  .classic h2 { font:normal 30px/1.15 Georgia,serif; margin-bottom:16px; }
+  .classic main h3 { font-size:19px; line-height:1.3; }
+  .classic .card { border:0; border-top:2px solid #153757; border-radius:0; box-shadow:none; padding:16px 0; margin-bottom:16px; }
+  .classic .item { gap:16px; border-color:#ccd5dc; }
+  .classic .item.peeked { gap:4px 12px; }
+  .classic .it-actions { flex-wrap:wrap; }
+  @media (max-width:260px) { .classic .item.peeked { grid-template:"pie" "text" "actions" / minmax(0,1fr); } }
+  .classic .item > :last-child { flex:none; }
+  .classic .total { padding:12px 0; }
+  .classic .banner, .classic .disclaimer { border:0; border-radius:0; color:#153757; padding:14px 16px; font-size:14px; line-height:1.5; }
+  .classic .banner.warn { color:#8f2328; }
+  .classic :is(.primary,.choose,.pillbtn,.qty button,input,.opt,.sheet,.code,.size-tag,.toast) { border-radius:0; }
+  .classic button.primary { box-shadow:none; min-height:52px; }
+  .classic .pillbtn { min-height:44px; }
+  .classic .qty button, .classic .choose, .classic .pillbtn { border-color:#153757; }
+  .classic input { border-color:#6b7d8c; }
+  .classic input:focus { border-color:#153757; box-shadow:0 0 0 2px #153757; }
+  .classic .maploc, .classic main .link { display:inline-flex; align-items:center; min-height:44px; padding:0; color:#135580; text-decoration:underline; text-underline-offset:3px; }
+  .classic .pill { background:none; padding:0; color:#536070; flex:none; font-size:13px; }
+  .classic .pill::first-letter { text-transform:uppercase; }
+  .classic .pill.confirmed { color:#153757; }
+  .classic .pill.ready { color:#116346; }
+  .classic .opt:not(.sel) { border-color:#ccd5dc; }
+  .classic .opt:not(.sel) .box { border-color:#6b7d8c; }
+  .classic .opt.optdim { opacity:.9; }
+  .classic .sheet { border-top:4px solid #153757; }
+  .classic .sheet h3 { font:normal 26px/1.2 Georgia,serif; }
+  .classic .toast.error { background:#8f2328; }
+  /* Stays above the bottom bar while the menu scrolls, then rests below the last item. */
+  body:not(.themed) nav { padding-bottom:env(safe-area-inset-bottom,0px); }
+  @media (min-height:420px) {
+    .classic .checkout-bar { position:sticky; bottom:calc(49px + env(safe-area-inset-bottom,0px)); z-index:5; background:#fff; border-top:1px solid #ccd5dc; padding:10px 0; }
+    .classic:has(.checkout-bar) .toast { bottom:calc(134px + env(safe-area-inset-bottom,0px)); }
+    html:has(.classic .checkout-bar) { scroll-padding:90px 0 140px; }
+  }
+  /* Filled in only once the food is ready. */
+  .code-label { text-align:center; font-size:14px; font-weight:600; margin-top:12px; }
+  .code.wait { background:#fff; color:var(--ink); border:2px solid var(--blue-line); }
+  .classic .sitefoot { max-width:760px; }
+  .classic .banner a { display:inline-block; padding:13px 0; margin:-13px 0; }
+  body:not(.themed) header { flex-wrap:wrap; }
+  body:not(.themed) .sitefoot > a { display:inline-block; min-width:44px; padding:15px 0; }
+  body:not(.themed) .sitefoot-note { opacity:1; margin-top:0; }
+  .classic :focus-visible:not(input) { outline:3px solid #b34d00; outline-offset:2px; }
   /* Bobcat mark. Cat silhouette by game-icons.net under CC BY 3.0 — credited in
      the footer, which that licence requires. Recolours via currentColor.
      The swish is deliberately uneven: a symmetrical sine reads mechanical, so the
@@ -320,6 +370,8 @@
 <!-- The pizza detail sheet renders here, outside #view, so a menu re-render on
      the refresh timer never wipes a size/topping choice mid-selection. -->
 <div id="sheet"></div>
+<!-- Here from the start, because screen readers only announce changes to a message box they already know. -->
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <!-- Policy links must be reachable from the landing page, not just by URL:
      Stripe's risk review flagged "no verifiable contact or policy information".
      Sits above the fixed bottom nav (body already has padding-bottom for it). -->
@@ -367,6 +419,12 @@ if (/[#&?]type=recovery/.test(location.hash + location.search)) {
   location.replace(CANONICAL + "/index.html" + location.search + location.hash);
 }
 
+// iPhones before iOS 16 don't have this.
+AbortSignal.timeout ??= (ms) => {
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return c.signal;
+};
 const sb = supabase.createClient(SUPABASE_URL, KEY);
 
 // Device identity (no login needed for v0)
@@ -382,11 +440,21 @@ function checkoutKey() {
 // Another tab cleared access or started over with a new key. This tab still holds the
 // old orders in memory, so start again too.
 let clearingAccess = false;
+function emptyScreen() {
+  closeSheet();
+  state.cart = []; state.orders = []; state.screen = "trucks";
+  render();
+}
+// Nothing of the last person stays visible while the reload below is on its way.
+addEventListener("storage", (e) => {
+  if (!clearingAccess && localStorage.getItem("bb_device_key") !== deviceKey) emptyScreen();
+});
 window.addEventListener("storage", (e) => {
   if (!clearingAccess && (e.key === "bb_device_key" || e.key === null) && e.newValue !== deviceKey) location.reload();
   // Another tab opened or finished this same checkout. Remember its order, so this tab can look it up.
   const order = e.key === "bb_checkout_order" && (e.newValue || e.oldValue);
-  if (order && order.split(" ")[0] === state.checkoutKey) state.lastCheckout = order;
+  const [key, , at] = (order || "").split(" ");
+  if (key && key === state.checkoutKey && at === state.truck?.id) state.lastCheckout = order; // Trucks share a key.
 });
 
 let state = { screen: "trucks", trucks: [], trucksLoaded: false, menu: [], truck: null, cart: [], sheet: null, orders: [], pollTimer: null, tickTimer: null, truckTimer: null };
@@ -565,16 +633,16 @@ function drawnPie(m, truckName) {
 
 let toastTimer;
 function toast(msg, kind) {
-  let el = $("toast");
-  if (!el) { el = document.createElement("div"); el.id = "toast"; document.body.appendChild(el); }
+  const el = $("toast");
+  el.setAttribute("aria-live", kind === "error" ? "assertive" : "polite"); // Errors interrupt.
   el.textContent = msg;
   el.className = "toast show" + (kind === "error" ? " error" : "");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
+  toastTimer = setTimeout(() => el.classList.remove("show"), Math.max(kind === "error" ? 5000 : 2800, 1500 + msg.length * 70)); // Time to read it.
 }
 
 async function api(payload) {
-  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", apikey: KEY, Authorization: "Bearer " + KEY }, body: JSON.stringify(payload) });
+  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", apikey: KEY, Authorization: "Bearer " + KEY }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) });
   const j = await r.json().catch(() => ({ error: "Bad response" }));
   if (!r.ok) throw new Error(j.error || "Request failed");
   return j;
@@ -753,6 +821,13 @@ function notifyOrderChanges(prevOrders, freshOrders) {
     const prev = prevOrders.find((p) => p.id === o.id);
     const truck = o.vendors?.name || "The truck";
     if (prev && prev.status !== o.status) {
+      // Shown inside the app too: many phones have notifications off or, like iPhone browsers, none at all.
+      // Not while cancelling that order: the answer to the cancellation is already on screen.
+      const say = state.cancelling?.[o.id] ? () => {} : toast;
+      const which = o.pickup_code ? "code " + o.pickup_code : o.order_items?.[0]?.item_name_snapshot || "see My Orders";
+      if (o.status === "confirmed") say(`${truck} confirmed your order (${which}).`);
+      if (o.status === "ready") say(`Your order is ready (${which})! Pick it up at ${truck}.`);
+      if (o.status === "cancelled" && prev.status !== "pending_payment") say(`Your ${truck} order (${which}) was cancelled. See My Orders.`, "error");
       // The server pushes confirmed/ready itself. These are flagged
       // alsoSentByServer so notify() suppresses the local copy whenever a push
       // subscription exists, and shares the server's tag so a race replaces
@@ -805,32 +880,71 @@ async function loadTrucks() {
   // Both optional columns were added after launch, so drop them one at a time
   // and retry rather than showing an empty truck list against an older schema
   // (or a PostgREST cache that has not picked the column up yet).
-  if (error && hasAcceptsCards) { hasAcceptsCards = false; ({ data, error } = await q()); }
-  if (error && hasPausedUntil) { hasPausedUntil = false; ({ data, error } = await q()); }
+  // Without a code the request never got an answer, so asking twice more only adds waiting.
+  if (error?.code && hasAcceptsCards) { hasAcceptsCards = false; ({ data, error } = await q()); }
+  if (error?.code && hasPausedUntil) { hasPausedUntil = false; ({ data, error } = await q()); }
  if (error) { console.error("truck load failed:", error); toast("Couldn't load trucks — try again in a moment.", "error"); }
-  state.trucks = error ? [] : data; state.trucksLoaded = true; render();
+  // The columns were not the problem, so ask for them again next time.
+  if (error) hasAcceptsCards = hasPausedUntil = true;
+  else state.trucks = data;
+  state.trucksFailed = !!error; state.trucksLoaded = true; render();
 }
 
 // While looking at a truck, quietly re-check it so a break ending (or the truck
 // closing) flips the menu without the student having to back out and reload.
+let truckCheck = 0;
 async function refreshTruck() {
   if (!state.truck || (state.screen !== "menu" && state.screen !== "checkout")) return;
-  const { data } = await sb.from("vendors").select(VCOLS()).eq("id", state.truck.id).maybeSingle();
-  if (data) { const was = isOrderable(state.truck); state.truck = data; if (isOrderable(data) !== was && state.screen === "menu") render(); }
+  const id = state.truck.id, mine = ++truckCheck;
+  const { data, error } = await sb.from("vendors").select(VCOLS()).eq("id", id).maybeSingle();
+  if (error) console.error("truck refresh failed:", error.message);
+  // Late replies must not replace a newer one, or the truck that is open now.
+  if (data && mine === truckCheck && state.truck.id === id) { const was = isOrderable(state.truck); state.truck = data; if (isOrderable(data) !== was) render(); }
 }
 
+// The cart from the last Pay tap, so leaving Stripe's page doesn't lose it. It only counts while
+// its checkout key is still the current one: a paid order drops the key, and the cart with it.
+function savedCart(key) {
+  try {
+    const c = JSON.parse(localStorage.getItem("bb_cart"));
+    return c && c.key === key && Date.now() - c.at < 3600000 ? c : null;
+  } catch (e) { console.error("[cart] saved cart unreadable:", e?.message ?? e); return null; }
+}
 async function openTruck(id) {
-  state.truck = state.trucks.find((t) => t.id === id); state.cart = []; state.checkoutKey = checkoutKey(); state.sheet = null; state.screen = "menu"; render();
+  if (cartLocked()) return;
+  const key = checkoutKey(), saved = savedCart(key);
+  const keep = state.truck?.id === id && state.checkoutKey === key && state.cart.length ? state.cart
+    : saved?.truck === id ? saved.lines : [];
+  state.truck = state.trucks.find((t) => t.id === id); state.cart = keep; state.checkoutKey = key; state.sheet = null; state.screen = "menu"; state.menu = []; state.cartNotes = [];
   clearInterval(state.tickTimer); clearInterval(state.truckTimer);
   state.tickTimer = setInterval(renderIfCounting, 1000);
   state.truckTimer = setInterval(refreshTruck, 10000);
+  if (keep.length && saved) checkPaid(); // Pay was already tapped for this checkout.
+  await loadMenu();
+}
+async function fetchMenu(id) {
   // One query pulls the item plus its sizes (variants) and toppings (modifiers).
   // A flat item just comes back with empty child arrays and behaves as before.
   const { data, error } = await sb.from("menu_items")
     .select("id,name,description,price_cents,default_prep_minutes,photo_url,category,menu_item_variants(id,label,price_cents,prep_minutes,sort,allows_modifiers,note),menu_item_modifiers(id,label,price_cents,sort,kind)")
-    .eq("vendor_id", id).eq("is_available", true).order("name", { ascending: true });
-  if (error) { console.error("menu load failed:", error); toast("Couldn't load the menu — try again in a moment.", "error"); }
-  state.menu = data || []; render();
+    .eq("vendor_id", id).eq("is_available", true).order("name", { ascending: true })
+    .abortSignal(AbortSignal.timeout(15000));
+  if (error) throw error;
+  return data || [];
+}
+let menuLoad = 0;
+async function loadMenu() {
+  const mine = ++menuLoad;
+  state.menuStatus = "loading"; render();
+  let menu = [], status = "ready";
+  try { menu = await fetchMenu(state.truck.id); }
+  catch (e) { console.error("menu load failed:", e?.message ?? e); status = "failed"; }
+  if (mine !== menuLoad) return; // Another truck was opened since. Never show its menu under this name.
+  if (status === "ready" && paying !== "placing") {
+    state.cartNotes = matchCart(menu);
+    if (state.cartNotes.length) stopCheck();
+  }
+  state.menu = menu; state.menuStatus = status; render();
 }
 
 // ---------- menu-item option helpers ----------
@@ -875,6 +989,7 @@ const cartTotal = () => state.cart.reduce((s, l) => s + l.unit * l.qty, 0);
 // Flat item (no sizes, no toppings): the inline +/- stepper on the card, kept
 // exactly as before so vendors with plain menus order the same as ever.
 function setQty(itemId, delta) {
+  if (cartLocked()) return;
   if (!isOrderable(state.truck)) return;
   const m = state.menu.find((x) => x.id === itemId); if (!m) return;
   const key = lineKey(m, null, []);
@@ -885,11 +1000,13 @@ function setQty(itemId, delta) {
 }
 // A drink pill adds that drink straight to the cart.
 function addDrink(itemId) {
+  if (cartLocked()) return;
   if (!isOrderable(state.truck)) return;
   const d = state.menu.find((x) => x.id === itemId); if (!d) return;
   addLine(d, null, [], 1); render(); toast(`${d.name} added`);
 }
 function setLineQty(key, delta) {
+  if (cartLocked()) return;
   const l = state.cart.find((x) => x.key === key); if (!l) return;
   l.qty = Math.max(0, l.qty + delta);
   if (l.qty === 0) state.cart = state.cart.filter((x) => x.key !== key);
@@ -898,6 +1015,7 @@ function setLineQty(key, delta) {
 
 // ---------- the pizza detail sheet ----------
 function openSheet(itemId) {
+  if (cartLocked()) return;
   if (!isOrderable(state.truck)) return;
   const m = state.menu.find((x) => x.id === itemId); if (!m) return;
   const vs = itemVariants(m);
@@ -908,7 +1026,18 @@ function openSheet(itemId) {
   state.sheet = { itemId, variantId: null, modIds: [], drinkId: null, qty: 1 };
   renderSheet();
 }
-function closeSheet() { state.sheet = null; const el = $("sheet"); if (el) el.innerHTML = ""; }
+function closeSheet() {
+  const was = state.sheet; state.sheet = null;
+  const el = $("sheet"); if (el) el.innerHTML = "";
+  if (!was) return;
+  behindSheet(false);
+  $("choose-" + was.itemId)?.focus({ preventScroll: true });
+}
+// While the sheet is open the page behind it can't be tabbed to.
+function behindSheet(off) {
+  for (const el of document.body.children) if (el.id !== "sheet" && el.id !== "toast") el.inert = off;
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.sheet) closeSheet(); });
 function sheetPickSize(id) {
   const s = state.sheet; if (!s) return;
   s.variantId = id;
@@ -952,7 +1081,7 @@ function addSheetToCart() {
   const mods = canMod ? itemMods(m).filter((x) => s.modIds.includes(x.id)) : [];
   addLine(m, variant, mods, s.qty);
   if (s.drinkId) { const d = state.menu.find((x) => x.id === s.drinkId); if (d) addLine(d, null, [], 1); }
-  closeSheet(); render(); toast("Added to cart");
+  render(); closeSheet(); toast("Added to cart");
 }
 function renderSheet() {
   const el = $("sheet"); const s = state.sheet;
@@ -971,15 +1100,18 @@ function renderSheet() {
   const pizzaUnit = lineUnit(m, variant, chosenMods);
   const drink = s.drinkId ? drinks.find((d) => d.id === s.drinkId) : null;
   const composed = pizzaUnit * s.qty + (drink ? drink.price_cents : 0);
+  // Redrawing must not lose the student's place in a long list of toppings.
+  const scrolled = el.querySelector(".sheet")?.scrollTop ?? 0;
+  const focused = el.contains(document.activeElement) ? document.activeElement.id : "sheet-close";
   const box = (sel, radio) => `<span class="box ${radio ? "radio" : ""}">${sel ? "✓" : ""}</span>`;
   el.innerHTML = `<div class="sheet-back"${theme ? ` data-vendor-theme="${esc(theme)}"` : ""} onclick="if(event.target===this)closeSheet()">
     <div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(m.name)} options">
-      <button class="close" aria-label="Close" onclick="closeSheet()">×</button>
+      <button class="close" id="sheet-close" aria-label="Close" onclick="closeSheet()">×</button>
       <h3>${esc(m.name)}</h3>${m.description ? `<div class="sub">${esc(m.description)}</div>` : ""}
       ${vs.length ? `<div class="grp">Size <span class="req">*</span></div>` + vs.map((v) => `
-        <div class="opt ${variant && variant.id === v.id ? "sel" : ""}" onclick="sheetPickSize('${v.id}')">
+        <button type="button" id="opt-${v.id}" aria-pressed="${!!variant && variant.id === v.id}" class="opt ${variant && variant.id === v.id ? "sel" : ""}" onclick="sheetPickSize('${v.id}')">
           <span class="lab">${box(variant && variant.id === v.id, true)} ${esc(v.label)}</span>
-          <span class="pr">${money(v.price_cents)}</span></div>`).join("") : ""}
+          <span class="pr">${money(v.price_cents)}</span></button>`).join("") : ""}
       ${variant && variant.note ? `<div class="disclaimer">ℹ️ ${esc(variant.note)}</div>` : ""}
       ${(() => {
         if (!showMods) return "";
@@ -988,30 +1120,121 @@ function renderSheet() {
         // Sauce swap (default red). White is free; picking it swaps, not adds.
         const sauceGrp = sauces.length ? `<div class="grp">Sauce <span class="muted" style="font-weight:600;text-transform:none;letter-spacing:0">· red by default</span></div>` + sauces.map((x) => {
           const on = s.modIds.includes(x.id);
-          return `<div class="opt ${on ? "sel" : ""}" onclick="sheetToggleMod('${x.id}')">
+          return `<button type="button" id="opt-${x.id}" aria-pressed="${on}" class="opt ${on ? "sel" : ""}" onclick="sheetToggleMod('${x.id}')">
             <span class="lab">${box(on, false)} ${esc(x.label)}</span>
-            <span class="pr">${x.price_cents ? "+" + money(x.price_cents) : "Free"}</span></div>`; }).join("") : "";
+            <span class="pr">${x.price_cents ? "+" + money(x.price_cents) : "Free"}</span></button>`; }).join("") : "";
         const topGrp = tops.length ? `<div class="grp">Extra toppings <span class="muted" style="font-weight:600;text-transform:none;letter-spacing:0">· up to ${MAX_TOPPINGS} (${nTop}/${MAX_TOPPINGS})</span></div>` + tops.map((x) => {
           const on = s.modIds.includes(x.id);
           const full = !on && nTop >= MAX_TOPPINGS;
-          return `<div class="opt ${on ? "sel" : ""}${full ? " optdim" : ""}" onclick="sheetToggleMod('${x.id}')">
+          return `<button type="button" id="opt-${x.id}" aria-pressed="${on}" class="opt ${on ? "sel" : ""}${full ? " optdim" : ""}" onclick="sheetToggleMod('${x.id}')">
             <span class="lab">${box(on, false)} ${esc(x.label)}</span>
-            <span class="pr">+${money(x.price_cents)}</span></div>`; }).join("") : "";
+            <span class="pr">+${money(x.price_cents)}</span></button>`; }).join("") : "";
         return sauceGrp + topGrp;
       })()}
       ${drinks.length ? `<div class="grp">Add a drink?</div>` + drinks.map((d) => `
-        <div class="opt ${s.drinkId === d.id ? "sel" : ""}" onclick="sheetPickDrink('${d.id}')">
+        <button type="button" id="opt-${d.id}" aria-pressed="${s.drinkId === d.id}" class="opt ${s.drinkId === d.id ? "sel" : ""}" onclick="sheetPickDrink('${d.id}')">
           <span class="lab">${box(s.drinkId === d.id, false)} ${esc(d.name)}</span>
-          <span class="pr">+${money(d.price_cents)}</span></div>`).join("") : ""}
+          <span class="pr">+${money(d.price_cents)}</span></button>`).join("") : ""}
       <div class="sheet-actions">
         <div class="qty">
-          <button aria-label="One fewer" onclick="sheetQty(-1)">−</button>
+          <button id="sheet-less" aria-label="One fewer" onclick="sheetQty(-1)">−</button>
           <b aria-live="polite">${s.qty}</b>
-          <button aria-label="One more" onclick="sheetQty(1)">+</button>
+          <button id="sheet-more" aria-label="One more" onclick="sheetQty(1)">+</button>
         </div>
         <button class="primary" ${needsSize ? "disabled" : ""} onclick="addSheetToCart()">${needsSize ? "Choose a size" : `Add ${s.qty} · ${money(composed)}`}</button>
       </div>
     </div></div>`;
+  behindSheet(true);
+  el.querySelector(".sheet").scrollTop = scrolled;
+  ($(focused) || $("sheet-close")).focus({ preventScroll: true });
+}
+
+// Matches the cart to a freshly loaded menu. Returns what changed, in words.
+function matchCart(menu) {
+  const notes = [];
+  state.cart = state.cart.flatMap((l) => {
+    const m = menu.find((x) => x.id === l.menu_item_id);
+    const variant = m && itemVariants(m).find((v) => v.id === l.variant_id);
+    const mods = m ? itemMods(m).filter((x) => l.modifier_ids.includes(x.id)) : [];
+    if (!m || (!variant && (l.variant_id || itemVariants(m).length)) || mods.length !== l.modifier_ids.length) {
+      notes.push(`${l.name} is no longer available, so we took it out.`);
+      return [];
+    }
+    const unit = lineUnit(m, variant, mods);
+    if (unit !== l.unit) notes.push(`${l.name} is now ${money(unit)}. It was ${money(l.unit)}.`);
+    return [{ ...l, unit }];
+  });
+  return notes;
+}
+const cartNotes = () => state.cartNotes?.length
+  ? `<div class="banner warn" role="alert"><b>The menu changed. Check your order before you pay.</b>${state.cartNotes.map((n) => `<div>${esc(n)}</div>`).join("")}</div>` : "";
+// Shows a price change or a sold-out item here, before Stripe's page. This only looks:
+// the server still checks every item and sets the price that is charged.
+// One Pay at a time: "checking" the menu, then "placing" until placeOrder has finished.
+let paying = "", payRun = 0;
+// Leaving checkout, or a cart changed by a menu reply, drops a check. The next Pay is a new tap.
+function stopCheck() { if (paying === "checking") { paying = ""; payRun++; } }
+// placeOrder may still ask "pay for another one?" and read the cart again, so it must not change.
+function cartLocked() {
+  if (paying !== "placing") return false;
+  toast("Your payment page is still opening. One moment.");
+  return true;
+}
+function saveCart() {
+  if (localStorage.getItem("bb_device_key") !== deviceKey) return; // Cleared in another tab meanwhile.
+  try { localStorage.setItem("bb_cart", JSON.stringify({ key: state.checkoutKey, truck: state.truck.id, lines: state.cart, at: Date.now() })); }
+  catch (e) {
+    // Only a convenience. Give the space back and carry on to payment.
+    console.error("[cart] not saved:", e?.message ?? e);
+    localStorage.removeItem("bb_cart");
+  }
+}
+// After a trip to Stripe the student may have paid. Pay stays off until the server has answered.
+let paidCheck = 0;
+async function checkPaid() {
+  const mine = ++paidCheck;
+  state.payCheck = "verifying";
+  if (state.screen === "checkout") render();
+  const answered = await loadOrders();
+  if (mine !== paidCheck) return;
+  state.payCheck = answered ? "" : "unconfirmed";
+  if (answered && state.paidCheckout === state.checkoutKey + " " + state.truck?.id) {
+    state.cart = [];
+    localStorage.removeItem("bb_cart");
+    if (state.screen === "menu" || state.screen === "checkout") { go("orders"); toast("You already paid for this order. Here it is."); }
+  } else if (state.screen === "checkout") render();
+}
+async function checkThenPay() {
+  if (paying || state.payCheck) return;
+  if (!$("s_name").value.trim()) return placeOrder(); // It asks for the name.
+  const id = state.truck.id, run = ++payRun, btn = $("placeBtn");
+  paying = "checking";
+  btn.disabled = true; btn.textContent = "Checking prices…";
+  try {
+    const menu = await Promise.race([fetchMenu(id), new Promise((_, no) => setTimeout(() => no(new Error("took too long")), 4000))]);
+    if (run !== payRun) return;
+    state.cartNotes = matchCart(menu);
+    if (state.cartNotes.length) {
+      paying = "";
+      state.menu = menu;
+      if (!state.cart.length) state.screen = "menu";
+      render(); scrollTo(0, 0);
+      return;
+    }
+  } catch (e) {
+    console.error("[checkout] menu check skipped:", e?.message ?? e);
+    if (run !== payRun) return;
+  }
+  saveCart();
+  paying = "placing";
+  try { await placeOrder(); }
+  catch (e) {
+    console.error("[checkout] could not start:", e?.message ?? e);
+    toast("Payment didn't start. Open checkout and try again.", "error");
+    btn.textContent = "Checking prices…"; // Redrawn below.
+  } finally { paying = ""; }
+  // Redraw if placeOrder stopped before it began, or if its button was redrawn meanwhile.
+  if (state.screen === "checkout" && ($("placeBtn") !== btn || btn.textContent === "Checking prices…")) render();
 }
 
 async function placeOrder() {
@@ -1026,7 +1249,8 @@ async function placeOrder() {
     vendor_id: state.truck.id, checkout_key: state.checkoutKey,
     items: state.cart.map((l) => ({ menu_item_id: l.menu_item_id, variant_id: l.variant_id || undefined, modifier_ids: l.modifier_ids, quantity: l.qty })),
   };
-  localStorage.setItem("bb_name", details.student_name);
+  try { localStorage.setItem("bb_name", details.student_name); }
+  catch (e) { console.error("[checkout] name not saved:", e?.message ?? e); }
   // Stripe Checkout is the ONLY way to create an order. There used to be a
   // fallback here to the api function's place_order, used when a truck had not
   // finished Stripe onboarding — but that action took no payment at all, so
@@ -1036,7 +1260,9 @@ async function placeOrder() {
   // a plain refusal instead of a free order.
   try {
     const res = await stripeApi({ action: "create_checkout", ...details });
-    localStorage.setItem("bb_checkout_order", [details.checkout_key, res.order_id, details.vendor_id].join(" ")); // See loadOrders.
+    state.lastCheckout = [details.checkout_key, res.order_id, details.vendor_id].join(" "); // See loadOrders.
+    try { localStorage.setItem("bb_checkout_order", state.lastCheckout); }
+    catch (e) { console.error("[checkout] order not saved:", e?.message ?? e); }
     location.href = res.url; // off to Stripe Checkout; webhook flips the order to "placed"
   } catch (e) {
     if (e.code === "already_paid") {
@@ -1062,14 +1288,23 @@ async function placeOrder() {
 // re-checks that rather than trusting this button, since the truck may confirm
 // between the render and the tap.
 async function studentCancel(id) {
+  if (state.cancelling?.[id]) return;
   if (!confirm("Cancel this order?\n\nA full refund will be requested. Check Orders for its actual status.")) return;
+  (state.cancelling ??= {})[id] = true; render();
   try {
-    const r = await stripeApi({ action: "student_cancel_order", device_key: deviceKey, order_id: id });
+    const r = await Promise.race([stripeApi({ action: "student_cancel_order", device_key: deviceKey, order_id: id }),
+      new Promise((_, no) => setTimeout(() => no(new TypeError("no answer in time")), 20000))]);
     toast(r.refunded ? "Order cancelled - refund succeeded" : r.refund_status === "none" ? "Order cancelled - you were not charged" : "Order cancelled - check refund status");
   } catch (e) {
-    toast(e.message, "error");
+    // A TypeError means no answer came, so it may still have worked. The order list settles it.
+    console.error("[cancel]", e?.message ?? e);
+    toast(e.name === "TypeError" ? "Your cancellation isn't confirmed yet. My Orders will show it if it went through." : e.message, "error");
   }
-  loadOrders();
+  try { await loadOrders(); }
+  finally {
+    delete state.cancelling[id];
+    if (state.screen === "orders") render();
+  }
 }
 
 // For shared devices. Orders are tied to this browser's device_key, so removing
@@ -1089,6 +1324,7 @@ async function clearOrderAccess() {
   localStorage.removeItem("bb_name");
   localStorage.removeItem("bb_checkout_key");
   localStorage.removeItem("bb_checkout_order");
+  localStorage.removeItem("bb_cart");
   render();
   try {
     const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
@@ -1113,27 +1349,37 @@ async function clearOrderAccess() {
 
 async function loadOrders() {
   const key = deviceKey;
+  const seq = state.ordersSeq = (state.ordersSeq || 0) + 1;
   try {
     const res = await api({ action: "my_orders", device_key: key });
     if (key !== deviceKey) return; // Access was cleared while this was loading.
+    if (seq < state.ordersShown) return true; // A newer reply is already on screen.
+    state.ordersShown = seq;
     const fresh = res.orders || [];
     // Only the server's word that this checkout's order was paid makes the next cart a new
-    // order. The return address from Stripe proves nothing.
-    // A cancelled order was paid only if it has a refund: "none" never was, "needs_review" is not sure.
+    // order. The return address from Stripe proves nothing. A cancelled order was paid only if
+    // it has a refund: "none" was never paid, and "needs_review" is not sure.
     const wasPaid = (o) => o.status === "cancelled" ? ["pending", "succeeded", "failed"].includes(o.refund_status) : o.status !== "pending_payment";
-    const [usedKey, usedFor, usedAt] = (localStorage.getItem("bb_checkout_order") ?? state.lastCheckout ?? "").split(" ");
-    if (usedFor && fresh.some((o) => o.id === usedFor && wasPaid(o))) {
+    // This tab's own copy still counts when storage was full or another tab removed the saved one.
+    const saved = localStorage.getItem("bb_checkout_order");
+    for (const used of new Set([saved, state.lastCheckout])) {
+      const [usedKey, usedFor, usedAt] = (used ?? "").split(" ");
+      if (!usedFor || !fresh.some((o) => o.id === usedFor && wasPaid(o))) continue;
       state.paidCheckout = usedKey + " " + usedAt;
       if (localStorage.getItem("bb_checkout_key") === usedKey) localStorage.removeItem("bb_checkout_key");
-      localStorage.removeItem("bb_checkout_order");
+      if (used === saved) localStorage.removeItem("bb_checkout_order");
+      if (used === state.lastCheckout) state.lastCheckout = null;
     }
     notifyOrderChanges(state.orders, fresh);
     state.orders = fresh;
+    state.ordersLoaded = true;
     state.ordersStale = false;
     if (state.screen === "orders") render();
+    return true;
   } catch (e) {
     // Keep the last good list, but say that it is old.
     console.error("[orders] refresh failed:", e?.message ?? e);
+    if (seq < state.ordersShown) return true;
     state.ordersStale = true;
     if (state.screen === "orders") render();
   }
@@ -1176,7 +1422,7 @@ function menuItemRow(m, orderable, truckName) {
   const inCart = cartQtyForItem(m.id);
   const actions = opts
     ? `<div><span class="price">from ${money(minPrice(m))}</span></div>
-       <button class="choose" ${orderable ? "" : "disabled"} onclick="openSheet('${m.id}')">${inCart ? `In cart · ${inCart}` : "Choose"}</button>`
+       <button class="choose" id="choose-${m.id}" ${orderable ? "" : "disabled"} onclick="openSheet('${m.id}')">${inCart ? `In cart · ${inCart}` : "Choose"}</button>`
     : `<div><span class="price">${money(m.price_cents)}</span> <span class="muted prep">· ~${m.default_prep_minutes} min</span></div>
        <div class="qty">
          <button ${orderable ? "" : "disabled"} aria-label="One fewer ${esc(m.name)}" onclick="setQty('${m.id}',-1)">−</button>
@@ -1299,13 +1545,15 @@ function discovery(cards) {
   const town = state.trucks.filter(t => !atDiningCenter(t));
   const visiting = state.trucks.filter(t => atDiningCenter(t) && t.is_open);
   const date = new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",timeZone:"America/Los_Angeles"});
-  const loading = '<p class="empty" role="status">Loading trucks…</p>';
+  // "None" is only claimed after a good load.
+  const waiting = !state.trucksLoaded ? '<p class="empty" role="status">Loading trucks…</p>'
+    : state.trucksFailed && !state.trucks.length ? '<div class="empty" role="status">Couldn’t load trucks. Check your connection.<br><button class="choose" style="margin-top:14px" onclick="loadTrucks()">Try again</button></div>' : "";
   const panels = [
-    !state.trucksLoaded ? loading : town.length ? cards(town) + `<button class="campus-jump" onclick="selectZone('campus'); $('dining').parentElement.open=true; $('dining').focus()"><span>Eating on campus?<small>See the Dining Center lineup</small></span><span aria-hidden="true">→</span></button>` : '<p class="empty">No town trucks listed.</p>',
+    waiting ? waiting : town.length ? cards(town) + `<button class="campus-jump" onclick="selectZone('campus'); $('dining').parentElement.open=true; $('dining').focus()"><span>Eating on campus?<small>See the Dining Center lineup</small></span><span aria-hidden="true">→</span></button>` : '<p class="empty">No town trucks listed.</p>',
     `<details ${diningOpen?"open":""} ontoggle="if(this.isConnected) diningOpen=this.open">
       <summary id="dining"><div><strong>Dining Center</strong><small>Scholars Lane · Visiting food trucks</small></div></summary>
       <p>Menus appear here on days the trucks are selling.</p>
-      ${!state.trucksLoaded ? loading : cards(visiting) + Array.from({length:Math.max(0,3-visiting.length)},(_,i) =>
+      ${waiting ? waiting : cards(visiting) + Array.from({length:Math.max(0,3-visiting.length)},(_,i) =>
         `<div class="vacancy"><span>Truck ${visiting.length+i+1}</span><span>No menu yet</span></div>`).join("")}
       <p>Visiting trucks accept cash, credit and debit cards, and Cat Dollars. Meal swipes aren’t accepted.</p>
       <a href="${diningInfo}" target="_blank" rel="noopener">Visiting truck information ↗</a>
@@ -1326,9 +1574,26 @@ function discovery(cards) {
   </div>`;
 }
 
+let drawn = "";
 function render() {
+  // Redrawing the same screen, every second during a countdown, must not lose the keyboard's place.
+  const controls = "a,button,input", view = $("view"), here = document.activeElement;
+  const what = (el) => el.getAttribute("onclick") || el.id || el.href;
+  const at = drawn === state.screen && state.screen !== "trucks" && view.contains(here) ? [...view.querySelectorAll(controls)].indexOf(here) : -1;
+  drawn = state.screen;
+  draw();
+  if (at < 0) return;
+  // The same control, wherever it is now. Several orders can share a map link, so take the nearest.
+  const all = [...view.querySelectorAll(controls)];
+  const next = all.filter((el) => what(el) === what(here)).sort((a, b) => Math.abs(all.indexOf(a) - at) - Math.abs(all.indexOf(b) - at))[0];
+  next?.focus({ preventScroll: true });
+  if (next?.matches("input")) next.setSelectionRange(next.value.length, next.value.length);
+}
+function draw() {
+  if (state.screen !== "checkout") stopCheck();
   if (previewMap) { previewMap.remove(); previewMap = null; }
   const v = $("view");
+  document.body.className = state.screen === "trucks" ? "home" : state.screen === "menu" && themeFor(state.truck) ? "themed" : "classic";
   if (state.screen === "trucks") {
     // Only claim ordering is closed when we have actually been told so. While
     // the probe is still in flight there is nothing truthful to say, so say
@@ -1365,34 +1630,46 @@ function render() {
         ? `<div class="banner">This truck is still finishing its card-payment setup, so you can browse the menu but not order yet.</div>`
         : t.is_open
         ? `<div class="banner">⏸️ Taking a quick break — ${cd ? `back in <b style="font-variant-numeric:tabular-nums">${cd}</b>.` : left === 0 ? "back any minute now!" : "back soon!"} Browse the menu meanwhile.</div>`
-        : `<div class="banner warn">🚫 This truck is closed right now — you can browse the menu but can't order.</div>`) +
+        : `<div class="banner warn">🚫 This truck is closed right now — you can browse the menu but can't order.</div>`) + cartNotes() +
       drinkPills(orderable) +
-      (!state.menu.length ? `<div class="card"><div class="empty">Loading menu…</div></div>`
+      (!state.menu.length ? `<div class="card"><div class="empty" role="status">${
+          state.menuStatus === "loading" ? "Loading menu…"
+          : state.menuStatus === "failed" ? `Couldn't load this menu. Check your connection.<br><button class="choose" style="margin-top:14px" onclick="loadMenu()">Try again</button>`
+          : "Nothing on this menu right now."}</div></div>`
         : (() => { const mains = state.menu.filter((m) => m.category !== "drink");
             return mains.length ? `<div class="card">` + mains.map((m) => menuItemRow(m, orderable, t.name)).join("") + `</div>` : ""; })()) +
-      (orderable && cartCount() ? `<button class="primary" onclick="state.screen='checkout';render()">Checkout · ${cartCount()} item${cartCount() > 1 ? "s" : ""} · ${money(cartTotal())}</button>` : "") +
+      (orderable && cartCount() ? `<div class="checkout-bar"><button class="primary" onclick="state.screen='checkout';render();scrollTo(0,0)">Checkout · ${cartCount()} item${cartCount() > 1 ? "s" : ""} · ${money(cartTotal())}</button></div>` : "") +
       `</div>`;
   }
   if (state.screen === "checkout") {
-    v.innerHTML = `<button class="link" onclick="state.screen='menu';render()">← Back to menu</button>
+    const pay = !isOrderable(state.truck) ? "closed" : state.payCheck || payState();
+    const typed = { name: $("s_name")?.value ?? localStorage.getItem("bb_name") ?? "", phone: $("s_phone")?.value ?? "" };
+    v.innerHTML = `<button class="link" onclick="state.screen='menu';render()">← Back to menu</button>${cartNotes()}
       <div class="card"><h2>Checkout — ${esc(state.truck.name)}</h2>` +
       state.cart.map((l) => `<div class="item"><span>${l.qty}× ${esc(l.name)}</span><span>${money(l.unit * l.qty)}</span></div>`).join("") +
       `<div class="total"><span>Total</span><span>${money(cartTotal())}</span></div></div>
-      <form class="card" onsubmit="event.preventDefault();placeOrder()"><h3 style="margin-bottom:10px">Your info</h3>
-        <input id="s_name" aria-label="Pickup name" autocomplete="given-name" placeholder="Pickup name (for order support)" value="${esc(localStorage.getItem("bb_name") || "")}">
-        <input id="s_phone" type="tel" aria-label="Phone number, optional" autocomplete="tel" placeholder="Phone (optional)">
+      <form class="card" onsubmit="event.preventDefault();checkThenPay()"><h3 style="margin-bottom:10px">Your info</h3>
+        <input id="s_name" aria-label="Pickup name" autocomplete="given-name" placeholder="Pickup name (for order support)" value="${esc(typed.name)}">
+        <input id="s_phone" type="tel" aria-label="Phone number, optional" autocomplete="tel" placeholder="Phone (optional)" value="${esc(typed.phone)}">
         ${{
           on: `<div class="banner">💳 Secure card payment via Stripe — you'll get a receipt by email.</div>`,
           checking: `<div class="banner">Checking card payments…</div>`,
+          closed: `<div class="banner warn" role="alert">${state.truck.is_open ? "This truck is taking a break" : "This truck is closed right now"}, so you can't pay yet. Your cart is still here.</div>`,
+          verifying: `<div class="banner" role="status">Checking whether you already paid…</div>`,
+          unconfirmed: `<div class="banner warn" role="alert">We can't confirm whether you already paid for this order. Check again before you pay.
+            <button type="button" class="choose" style="display:block;margin-top:10px" onclick="checkPaid()">Check again</button></div>`,
           off: `<div class="banner">Card payments aren't switched on yet, so this order can't be placed.</div>`,
           unreachable: `<div class="banner warn">Couldn't reach the payment service. Check your connection, then
             <button type="button" class="link" style="padding:0" onclick="retryPay()">try again</button>.</div>`,
-        }[payState()]}
-        <button class="primary" type="submit" id="placeBtn"${payState() === "on" ? "" : " disabled"}>${
+        }[pay]}
+        <button class="primary" type="submit" id="placeBtn"${pay === "on" && !paying ? "" : " disabled"}>${paying ? "One moment…" :
           { on: `Pay ${money(cartTotal())} with card`,
             checking: "Checking…",
+            closed: "Not taking orders",
+            verifying: "Checking…",
+            unconfirmed: "Can't confirm payment yet",
             off: "Card payments unavailable",
-            unreachable: "Can't reach payments" }[payState()]}</button>
+            unreachable: "Can't reach payments" }[pay]}</button>
       </form>`;
   }
   if (state.screen === "orders") {
@@ -1409,29 +1686,54 @@ function render() {
           ${(o.order_items || []).map((i) => `<div class="item"><span>${i.quantity}× ${esc(i.item_name_snapshot)}</span><span>${money(i.unit_price_cents * i.quantity)}</span></div>`).join("")}
           <div class="total"><span>Total</span><span>${money(o.total_cents)}</span></div>
           ${o.status === "cancelled" ? `<div class="banner">${o.refund_status === "succeeded" ? "Refund succeeded; bank posting may take several business days." : o.refund_status === "none" ? "Order cancelled." : o.refund_status === "pending" ? "Order cancelled. Your refund isn't confirmed yet. We check it automatically; contact support if this doesn't change by tomorrow." : o.refund_status === "failed" ? "Your refund didn't go through. Contact support so we can get your money back to you." : "We're checking your refund by hand. Contact support if you have a question."}</div>` : ""}
-          ${o.status === "placed" ? `<div class="banner">Waiting for the truck to confirm…</div><div style="text-align:center"><button class="link" style="color:var(--red)" onclick="studentCancel('${o.id}')">Cancel order</button></div>` : ""}
+          ${o.status === "placed" ? `<div class="banner">Waiting for the truck to confirm…</div><div style="text-align:center"><button class="link" style="color:var(--red)" onclick="studentCancel('${o.id}')" ${state.cancelling?.[o.id] ? "disabled>Cancelling…" : ">Cancel order"}</button></div>` : ""}
           ${o.status === "pending_payment" ? (abandonedPayment(o)
             ? `<div class="banner">Payment is still unconfirmed. A charge may have completed while updates were delayed. Check this order or contact support before paying again.</div>`
             : `<div class="banner">💳 Finishing payment… this updates on its own once Stripe confirms.</div>`) : ""}
           ${cd ? `<div class="muted" style="text-align:center">Ready in about</div><div class="countdown">${cd.text}</div><div class="muted" style="text-align:center;margin-bottom:6px">${etaMotto(cd.left)}</div>` : ""}
-          ${o.status === "ready" ? `<div class="banner warn" style="font-weight:700">🎉 Ready! Show this code at the window:</div>` : ""}
-          ${o.status !== "cancelled" && o.status !== "picked_up" && o.status !== "pending_payment" ? `<div class="code">${esc(o.pickup_code || "")}</div>` : ""}
+          ${o.status === "ready" ? `<div class="banner" style="font-weight:700">🎉 Ready! Show this code at the window:</div>` : ""}
+          ${o.status !== "cancelled" && o.status !== "picked_up" && o.status !== "pending_payment" ? `${o.status === "ready" ? "" : `<div class="code-label">Not ready yet. This will be your pickup code:</div>`}<div class="code${o.status === "ready" ? "" : " wait"}">${esc(o.pickup_code || "")}</div>` : ""}
         </div>`;
-      }).join("") : `<div class="empty">No orders yet.<br>Hit the Trucks tab and grab something 🌯</div>`) +
+      }).join("") : `<div class="empty" role="status">${state.ordersStale ? "We can't show your orders right now.<br>If you already paid, don't pay again. Your order will show here once we reconnect."
+        : state.ordersLoaded ? "No orders yet.<br>Hit the Trucks tab and grab something 🌯"
+        : "Loading your orders…"}</div>`) +
       (state.orders.length ? `<p class="muted" style="text-align:center">Using a shared device? <button class="link" onclick="clearOrderAccess()">Clear my orders from it</button></p>` : "");
   }
 }
+// Left Stripe without paying: put the student back at their cart.
+async function reopenCart() {
+  const saved = savedCart(localStorage.getItem("bb_checkout_key"));
+  if (!saved) return;
+  await loadTrucks();
+  if (state.screen !== "trucks" || !state.trucks.some((t) => t.id === saved.truck)) return;
+  await openTruck(saved.truck);
+  if (state.screen === "menu" && state.truck.id === saved.truck && state.cart.length && !state.sheet && canOrder(state.truck)) {
+    state.screen = "checkout"; render();
+  }
+}
+// The Back button can bring this page back exactly as it was left, with Pay still saying "Placing…".
+window.addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;
+  // A page kept by the Back button never heard that access was cleared in another tab.
+  if (localStorage.getItem("bb_device_key") !== deviceKey) {
+    emptyScreen();
+    return location.reload();
+  }
+  checkPaid();
+});
 // Coming back from Stripe Checkout?
 const backFromPay = new URLSearchParams(location.search);
 if (backFromPay.has("paid")) {
   history.replaceState(null, "", location.pathname);
+  localStorage.removeItem("bb_cart");
   go("orders");
   requestNotifyPermission();
-  toast("Checking payment status. Wait for the order to show payment received.");
+  toast("Checking your payment. Your order will say placed once it goes through.");
 } else if (backFromPay.has("pay_cancelled")) {
   history.replaceState(null, "", location.pathname);
   go("trucks");
   toast("Checkout closed. Check Orders before trying payment again.");
+  reopenCart();
 } else {
   go("trucks");
 }

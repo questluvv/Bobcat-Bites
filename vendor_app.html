@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bobcat Bites — Vendor</title>
 <link rel="manifest" href="manifest-vendor.webmanifest">
 <meta name="theme-color" content="#ffffff">
@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-vendor-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <style>
-  :root { --blue:#1a73e8; --blue-dark:#135cc0; --blue-light:#e8f1fd; --blue-line:#d4e4f9; --red:#e5484d; --red-light:#fdecec; --bg:#f6f9fd; --ink:#17222e; --muted:#64748b; }
+  :root { --blue:#153757; --blue-dark:#153757; --blue-light:#eaf0f5; --blue-line:#ccd5dc; --red:#8f2328; --red-light:#fbeeee; --bg:#fff; --ink:#153757; --muted:#516575; }
   * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
   body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); padding-bottom:84px; }
   header { background:#fff; color:var(--ink); padding:14px 18px; position:sticky; top:0; z-index:10; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--blue-line); }
@@ -21,17 +21,19 @@
   .card { background:#fff; border-radius:16px; padding:16px; margin-bottom:12px; box-shadow:0 1px 2px rgba(23,58,110,.06), 0 4px 14px rgba(23,58,110,.05); border:1px solid #eaf1fa; }
   h2 { font-size:17px; margin-bottom:10px; } h3 { font-size:15px; }
   .muted { color:var(--muted); font-size:13px; }
-  input, textarea { width:100%; padding:12px; border:1px solid var(--blue-line); border-radius:10px; font-size:15px; margin-bottom:10px; font-family:inherit; background:#fff; transition:border-color .15s, box-shadow .15s; }
+  input, textarea { width:100%; padding:12px; border:1px solid var(--blue-line); border-radius:10px; font-size:16px; margin-bottom:10px; font-family:inherit; background:#fff; transition:border-color .15s, box-shadow .15s; }
   input:focus, textarea:focus { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px rgba(26,115,232,.15); }
   button.primary { width:100%; background:var(--blue); color:#fff; border:none; border-radius:12px; padding:14px; font-size:15px; font-weight:700; cursor:pointer; transition:transform .1s; box-shadow:0 3px 10px rgba(26,115,232,.25); }
   button.primary:disabled { opacity:.4; }
   button.primary:not(:disabled):active { transform:scale(.97); }
   button.ghost { width:100%; background:#fff; color:var(--blue); border:1.5px solid var(--blue); border-radius:12px; padding:12px; font-size:14px; font-weight:700; cursor:pointer; transition:transform .1s; }
   button.ghost:active { transform:scale(.97); }
-  button.small { padding:8px 14px; border-radius:9px; border:none; font-weight:700; font-size:13px; cursor:pointer; transition:transform .1s; }
+  button.small { min-height:44px; padding:8px 14px; border-radius:9px; border:none; font-weight:700; font-size:13px; cursor:pointer; transition:transform .1s; }
   button.small:active { transform:scale(.94); }
+  button.small:disabled { transform:none; }
   .b-confirm { background:var(--blue-light); color:var(--blue-dark); } .b-ready { background:var(--blue); color:#fff; }
-  .b-done { background:#eef2f7; color:#4a5768; } .b-danger { background:var(--red-light); color:var(--red); }
+  .b-done { background:#eef2f7; color:#4a5768; } .b-danger { background:var(--red-light); color:#b3261e; }
+  .note { font-size:16px; font-weight:600; margin-top:4px; overflow-wrap:anywhere; }
   .pill { font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; white-space:nowrap; }
   .pill.pending { background:#eef2f7; color:var(--muted); } .pill.approved { background:var(--blue-light); color:var(--blue-dark); }
   .pill.suspended { background:var(--red-light); color:var(--red); }
@@ -49,6 +51,9 @@
   .toggle.on { background:var(--blue); }
   .toggle::after { content:""; position:absolute; top:3px; left:3px; width:24px; height:24px; border-radius:50%; background:#fff; transition:.15s; }
   .toggle.on::after { left:25px; }
+  .toggle::before { content:""; position:absolute; inset:-8px 0; }
+  .sale { width:64px; text-align:center; font-size:13px; font-weight:700; color:#b3261e; } .sale.on { color:var(--blue-dark); }
+  .sale .toggle { display:block; margin:0 auto 9px; }
   .code { font-weight:800; letter-spacing:3px; color:#fff; background:var(--blue); border-radius:8px; padding:2px 10px; }
   .empty { text-align:center; color:var(--muted); padding:30px 0; }
   .badge { background:var(--red); color:#fff; border-radius:99px; font-size:11px; padding:1px 7px; margin-left:4px; }
@@ -66,7 +71,64 @@
   .gate { min-height:calc(100vh - 210px); display:flex; align-items:center; }
   .toast { position:fixed; left:50%; bottom:94px; transform:translateX(-50%) translateY(12px); background:var(--ink); color:#fff; padding:12px 18px; border-radius:12px; font-size:14px; font-weight:600; box-shadow:0 8px 24px rgba(0,0,0,.2); opacity:0; transition:opacity .2s, transform .2s; z-index:100; max-width:86%; text-align:center; pointer-events:none; }
   .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
-  .toast.error { background:var(--red); }
+  .toast.error { background:#b3261e; }
+  /* Waiting orders. Big and red so it reads from across a truck, on every tab. */
+  .topbar { position:sticky; top:0; z-index:10; }
+  .new-orders { display:none; width:100%; border:none; background:#b3261e; color:#fff; padding:14px 18px; font-size:28px; font-weight:800; line-height:1.15; font-family:inherit; text-align:center; cursor:pointer; animation:bb-pulse 1.2s ease-in-out infinite; }
+  .new-orders small { display:block; font-size:14px; font-weight:600; margin-top:2px; }
+  @keyframes bb-pulse { 50% { background:#8c1d18; } }
+  @media (prefers-reduced-motion: reduce) { .new-orders { animation:none; } }
+  /* The Classic look, with the student homepage's colours: navy, serif headings,
+     square corners, thin rules. */
+  header { border-top:4px solid #153757; padding:4px 16px; } header h1 span { color:inherit; }
+  h2 { font:normal 24px/1.2 Georgia,serif; }
+  .card { border:0; border-top:2px solid #153757; border-radius:0; box-shadow:none; padding:12px 0; overflow-wrap:anywhere; }
+  .banner, .alert, input, textarea, button.primary, button.ghost, button.small, .sheet, .eta-chip, .code, .toast, .toggle, .toggle::after { border-radius:0; }
+  button.primary { box-shadow:none; min-height:48px; }
+  button.small { font-size:14px; }
+  input, textarea { border-color:#6b7d8c; }
+  input:focus, textarea:focus { border-color:#153757; box-shadow:0 0 0 2px #153757; }
+  .pill, .pill.pending, .pill.approved, .pill.suspended { background:none; padding:0; font-size:13px; color:#516575; }
+  .pill::first-letter { text-transform:uppercase; }
+  .pill.approved { color:#116346; } .pill.suspended { color:#8f2328; }
+  .toast.error { background:#8f2328; }
+  :focus-visible { outline:3px solid #b34d00; outline-offset:2px; }
+  html { scroll-padding:150px 0 80px; } /* Keeps a focused button clear of the two fixed bars. */
+  .topbar header { position:static; } #logoutBtn { flex:none; }
+  header h1 { white-space:nowrap; gap:6px; } header .bobcat { color:inherit; }
+  @media (max-width:359px) { header .bobcat { display:none; } header h1 { font-size:17px; } }
+  @media (max-width:259px) { /* A small phone at 200% zoom. */
+    header h1 { white-space:normal; flex-wrap:wrap; gap:0 6px; }
+    .order .row:first-child { flex-wrap:wrap; } .order .row:first-child > div { flex-basis:100%; }
+    main h2 { font-size:20px; } .new-orders { font-size:20px !important; }
+    nav button { font-size:13px !important; }
+  }
+  @media (max-height:480px) { .topbar { top:-57px; } } /* The header scrolls away; the red bar stays. */
+  @media (max-height:480px) and (max-width:259px) { .topbar { top:-79px; } }
+  main { max-width:760px; }
+  .banner { border:0; color:#153757; font-size:14px; line-height:1.45; }
+  .item { border-color:#ccd5dc; } .switch { border-color:#ccd5dc; }
+  .toggle { background:#6b7d8c; }
+  .eta-chip small { opacity:1; } .eta-chip { border-color:#6b7d8c; }
+  .sheet { border-top:4px solid #153757; max-height:100vh; overflow:auto; } .sheet h3 { font:normal 24px/1.2 Georgia,serif; }
+  .badge { background:#b3261e; }
+  .new-orders { padding:7px 12px; } .new-orders small { display:inline-block; margin:0 0 0 12px; vertical-align:middle; } .new-orders:focus-visible { outline-color:#fff; outline-offset:-5px; }
+  nav { padding-bottom:env(safe-area-inset-bottom,0px); } nav button { font-size:14px; padding:0; min-height:50px; }
+  nav button .ico { display:none; } nav button.active { box-shadow:inset 0 3px #153757; } nav button:focus-visible { outline-offset:-3px; }
+  /* Yes is solid navy. No is a red outline. Waiting is grey. */
+  .b-danger { background:#fff; border:1.5px solid #8f2328 !important; color:#8f2328; }
+  .b-done { background:#eaf0f5; color:#516575; } .b-pick { background:#fff; border:2px solid #153757 !important; color:#153757; }
+  /* Order cards: short, so more fit on a phone. */
+  main { padding-top:12px; } main h2 { margin-bottom:6px; }
+  .order { padding:6px 0 8px; margin-bottom:6px; }
+  .order .row:first-child { align-items:flex-start; gap:12px; }
+  .order h3 { font-size:16px; line-height:1.25; }
+  .order .item { padding:3px 0; border:0; font-size:16px; line-height:1.3; }
+  .order .note { border-left:4px solid #efbd44; padding-left:8px; margin-top:2px; line-height:1.3; }
+  .order .code { flex:none; font-size:30px; line-height:1.2; letter-spacing:2px; padding:2px 8px 2px 10px; overflow-wrap:normal; }
+  .due { font-size:15px; font-weight:700; }
+  .order.late { border-top-color:#8f2328; } .late .due { display:inline-block; background:#8f2328; color:#fff; padding:1px 8px; }
+  .refund { padding:8px 0 10px; margin-bottom:8px; }
   /* Bobcat mark. Cat silhouette by game-icons.net under CC BY 3.0 — credited in
      the footer, which that licence requires. Recolours via currentColor.
      The swish is deliberately uneven: a symmetrical sine reads mechanical, so the
@@ -88,11 +150,12 @@
 </style>
 </head>
 <body>
-<header><h1><!-- Cat silhouette from game-icons.net, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+<div class="topbar"><header><h1><!-- Cat silhouette from game-icons.net, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
      Credited in the site footer. Drawn twice through complementary clip windows:
      the body copy is fixed, the tail copy rotates. The clip sits on a STATIC outer
      group because a clip-path on a rotating group turns with it, which swings the
      window open and lets the head bleed into the tail area. --><svg class="bobcat" viewBox="0 0 512 545" role="img" aria-label="Bobcat mascot"><defs><path id="bb-cat" fill="currentColor" d="m463.46 37.008l-30.694 50.738l-7.043-2.28c-27.146-8.797-71.525-7.15-97.6.11L321.22 87.5l-28.68-48.543c-33.63 69.254-32.264 117.56-14.79 148.574c18.71 33.208 57.378 49.09 99.117 48.574c48.743-.606 88.968-19.665 107.035-54.194c16.918-32.332 15.684-80.456-20.443-144.902zM323.935 137.594c18.45.1 29.36 15.338 31.462 36.644c-37.11 17.91-53.963 3.398-61.173-26.545c11.382-7.063 21.324-10.144 29.71-10.1zm109.26 0c8.385-.045 18.328 3.036 29.71 10.1c-7.21 29.942-24.064 44.454-61.174 26.544c2.104-21.306 13.014-36.545 31.463-36.644zm-293.553 50.96q-1.839-.014-3.66.018c-30.175.536-56.142 10.59-75.743 26.574c-43.444 35.43-57.27 100.752-12.824 166.192c20.293 33.995 44.432 54.24 70.797 64.187c32.85 12.395 66.655 8.823 99.94 4.114s65.854-10.63 96.896-8.42c31.04 2.212 62.09 10.18 90.505 41.165c19.374 21.125 46.887-1.627 23.82-24.156c-35.024-34.207-72.527-47.42-109.377-50.04s-72.2 4.698-104.207 9.228s-60.272 6.552-84.558-2.61c-14.39-5.43-28.308-14.802-41.55-31.142h351.744c13.673-52.293 14.867-106.368 1.873-142.072c-19.765 8.49-42.412 12.9-66.2 13.197h-.002c-29.85.37-59.458-6.925-82.907-22.823a426 426 0 0 0-14.292 9.685l-5.734 4.057l-5.49-4.382c-46.63-37.2-91.028-52.48-129.03-52.773z"/><clipPath id="bb-clip-body"><rect x="0" y="0" width="512" height="388"/></clipPath><clipPath id="bb-clip-tail"><rect x="0" y="388" width="512" height="157"/></clipPath></defs><g clip-path="url(#bb-clip-tail)"><g class="tail"><use href="#bb-cat"/></g></g><g clip-path="url(#bb-clip-body)"><use href="#bb-cat"/></g></svg> Bobcat <span>Bites</span> · Vendor</h1><button class="small b-done" id="logoutBtn" style="display:none" onclick="logout()">Log out</button></header>
+<button id="newOrders" class="new-orders" aria-live="polite" onclick="go('orders');scrollTo(0,0)"></button></div>
 <main id="view"></main>
 <nav id="tabs" style="display:none">
   <button id="nav-orders" class="active" onclick="go('orders')"><span class="ico">🔔</span>Orders<span id="orderBadge"></span></button>
@@ -103,51 +166,90 @@
 <script>
 const SUPABASE_URL = "https://gqwihtfjmxqxkzssnsrk.supabase.co";
 const KEY = "sb_publishable_3H-dZcAz2r7pDnGmxMJh1w_efPN7ZVd";
-const sb = supabase.createClient(SUPABASE_URL, KEY);
+const sb = supabase.createClient(SUPABASE_URL, KEY, { global: { fetch: signedFetch } });
+// When a login can't be renewed for lack of signal, supabase-js sends the request
+// without it. The database then answers "no orders", which looks like an empty kitchen.
+async function signedFetch(url, options) {
+  // Check the address first: opening a reset link calls this before `state` exists.
+  if (String(url).includes("/rest/v1/") && state.user && new Headers(options?.headers).get("Authorization") === "Bearer " + KEY)
+    throw new TypeError("Network: the login could not be renewed");
+  const r = await fetch(url, options);
+  // The database sends its own time with every reply, where the browser lets us read it.
+  // A small gap is just a slow reply; a bigger one means this phone's clock is wrong.
+  const gap = Date.parse(r?.headers?.get("date")) - Date.now();
+  if (!Number.isNaN(gap)) state.clockGap = Math.abs(gap) > 60000 ? gap : 0;
+  return r;
+}
 
 // Read synchronously, before supabase-js consumes and strips the fragment.
 // A recovery link DOES create a real session, so without this the app would just
 // log the owner straight in and never ask for a new password — they'd be told
 // the reset "worked" while the old password still stood.
 const RECOVERY_IN_URL = /[#&?]type=recovery/.test(location.hash + location.search);
+// The only links we email are reset links, so an error in the address means one didn't work.
+const LINK_FAILED = /[#&?]error(_code)?=/.test(location.hash + location.search);
 
-let state = { user: null, vendor: null, screen: "orders", orders: [], menu: [], pollTimer: null, ordersSeq: 0, ordersShown: 0, refundsShown: 0, recovery: RECOVERY_IN_URL };
+let state = { user: null, vendor: null, screen: "orders", orders: [], menu: [], pollTimer: null, ordersSeq: 0, ordersShown: 0, refundsShown: 0, recovery: RECOVERY_IN_URL, linkFailed: LINK_FAILED, noticeOrders, endLogin, loginRejected };
 const $ = (id) => document.getElementById(id);
 const money = (c) => "$" + (c / 100).toFixed(2);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 
 let toastTimer;
-function toast(msg, kind) {
+function toast(msg, kind, ms = kind === "error" ? 6000 : 2800) {
   let el = $("toast");
   if (!el) { el = document.createElement("div"); el.id = "toast"; document.body.appendChild(el); }
   el.textContent = msg;
   el.className = "toast show" + (kind === "error" ? " error" : "");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
+  toastTimer = setTimeout(() => el.classList.remove("show"), ms);
 }
 
 // Nothing one truck loaded may be shown to the next person who signs in here.
 function setUser(user) {
   if (user?.id !== state.user?.id) {
-    Object.assign(state, { vendor: null, orders: [], refunds: [], menu: [], ordersStale: false, refundsStale: false });
+    Object.assign(state, { vendor: null, orders: [], refunds: [], menu: [], ordersStale: false, refundsStale: false, vendorFailed: false, vendorKnown: false, leaving: "", busy: {}, linkFailed: false, alertsCut: "", alertsGone: false, alertsOn: false });
+    if (user) state.alertsTurn = (state.alertsTurn || 0) + 1; // Ends any removal still running from the last login.
     loadedOnce = false;
   }
   state.user = user || null;
 }
+// The last person's screen must be gone before anything is loaded for the next one.
+function clearScreen() {
+  closeEta(); closeBreak();
+  $("orderBadge").innerHTML = "";
+  $("toast")?.classList.remove("show");
+  render();
+  keepAwake();
+}
+// The server answered and refused this login. No signal is a different thing.
+// Only an expired or forged login counts. Other login errors, such as a missing key or
+// "issued at future", can be the server's fault, and must not sign out a working truck.
+function loginRejected(e) { return /^PGRST30[13]$/.test(e?.code ?? "") && /expired|invalid ?signature/i.test(e?.message ?? ""); }
+function endLogin() {
+  setUser(null); clearScreen();
+  toast("Your login has ended. Log in again.", "error");
+  dropAlerts();
+  // Forget it on this phone too, or the next reload would try it again.
+  sb.auth.signOut({ scope: "local" }).then(({ error }) => { if (error) console.error("[login] could not forget the old login:", error.message); });
+}
 async function init() {
   const { data: { session } } = await sb.auth.getSession();
   setUser(session?.user);
-  if (state.user) await loadVendor();
+  guardAlerts();
+  if (state.user) { render(); await loadVendor(); guardAlerts(); }
   render();
 }
 sb.auth.onAuthStateChange((event, session) => {
+  const before = state.user?.id;
   setUser(session?.user);
+  if (state.user?.id !== before) clearScreen();
+  guardAlerts();
   // PASSWORD_RECOVERY arrives with a valid session attached. Fall through to the
   // normal "logged in" path and the owner lands in the app with their password
   // unchanged, which is the one outcome a reset flow must never produce.
   if (event === "PASSWORD_RECOVERY") { state.recovery = true; return render(); }
   if (state.recovery) return render();
-  if (state.user) loadVendor().then(render); else render();
+  if (state.user) loadVendor().then(() => { guardAlerts(); render(); }); else { render(); keepAwake(); }
 });
 
 async function forgotPassword() {
@@ -191,17 +293,26 @@ async function setNewPassword() {
 async function cancelRecovery() {
   state.recovery = false;
   history.replaceState(null, "", location.pathname);
-  await sb.auth.signOut();
-  render();
+  await logout(); // Says so if it didn't work.
 }
 
 async function loadVendor() {
   // Callers can reach here mid auth transition (recovery, sign-out races), where
   // dereferencing a null user takes the whole app down rather than showing a screen.
   if (!state.user) { state.vendor = null; return; }
-  const userId = state.user.id;
-  const { data } = await sb.from("vendors").select("*").eq("owner_user_id", userId).maybeSingle();
+  const userId = state.user.id, seq = state.vendorSeq = (state.vendorSeq || 0) + 1;
+  const { data, error } = await sb.from("vendors").select("*").eq("owner_user_id", userId).maybeSingle();
   if (state.user?.id !== userId) return; // Signed out or switched while loading.
+  if (seq !== state.vendorSeq) return; // A newer request will answer, maybe after a change.
+  // "Couldn't ask" is not "has no truck". Keep the truck we know, and never offer
+  // the sign-up form to someone whose signal dropped.
+  state.vendorFailed = !!error;
+  if (error) {
+    console.error("[vendor] load failed:", error.message);
+    if (loginRejected(error)) endLogin();
+    return;
+  }
+  state.vendorKnown = true;
   state.vendor = data || null;
 }
 
@@ -230,7 +341,8 @@ function readCreds() {
 function isNetworkError(e) {
   return e instanceof TypeError || /load failed|failed to fetch|network|connection/i.test(e?.message ?? "");
 }
-const NETWORK_MSG = "Can't reach the server — check your connection and that you're on bobcat-bites.com.";
+const NETWORK_MSG = "Can't reach Bobcat Bites. Check your signal, then try again.";
+const errorText = (e) => isNetworkError(e) ? NETWORK_MSG : e.message;
 
 // Both buttons latch while a request is in flight. Signup is the expensive one:
 // a double-tap fires two createUser calls, the first succeeds and the second
@@ -301,7 +413,25 @@ async function login() {
     }
   });
 }
-async function logout() { clearInterval(state.pollTimer); await sb.auth.signOut(); setUser(null); render(); }
+async function logout() {
+  // Hide the students first. The answer can be slow, or never come.
+  const mark = state.leaving = "Logging out…";
+  clearScreen();
+  const failed = () => { if (state.leaving === mark) { state.leaving = "Not logged out yet"; render(); guardAlerts(); } };
+  const timer = setTimeout(failed, 10000);
+  const had = await forgetAlerts(); // Only works while the login does.
+  const { error } = await sb.auth.signOut();
+  clearTimeout(timer);
+  // Without signal the login stays on this phone. Showing the sign-in page would
+  // hide that, and the next person to open the app would be inside this truck.
+  if (error && state.user) {
+    console.error("[logout] failed:", error.message);
+    return failed();
+  }
+  setUser(null); clearScreen();
+  if (await dropAlerts() && had) toast("Logged out. Order alerts are off on this phone. Student alerts here also stop until the student page is opened again.", undefined, 8000);
+}
+function stayLoggedIn() { state.leaving = ""; go("orders"); keepAwake(); guardAlerts(); }
 
 // ---------- push notifications ----------
 const VAPID_PUBLIC = "BAJli-voLzABRywn6y_WlUpqNNbEqIHNyKe3BhSCUlujUGtrbcwXmVF_MDDENpGgosF9GSF3FoHciNPv9qMIq5M";
@@ -310,12 +440,130 @@ function b64ToU8(s) {
   const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 }
+// Logging out ends the alerts on this phone only. Other phones have their own.
+async function phoneAlerts() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return (await reg?.pushManager.getSubscription()) || null;
+}
+// Gives up after 3 seconds, and stops the request so it can't land later.
+async function briefly(work) {
+  let timer; const stop = new AbortController();
+  try { return await Promise.race([work(stop.signal), new Promise((_, no) => { timer = setTimeout(() => { no(new Error("no answer")); stop.abort(); }, 3000); })]); }
+  finally { clearTimeout(timer); }
+}
+// Asks the server to forget this phone, and says if it had alerts. "bb_alerts_cut" stays
+// on the phone until the logout worked or the alerts are back.
+async function forgetAlerts() {
+  let had = false;
+  const turn = state.alertsTurn; // Raised by a login or by turning alerts on: see dropAlerts.
+  await restoring;
+  try {
+    await briefly(async (signal) => {
+      const sub = await phoneAlerts();
+      if (signal.aborted || turn !== state.alertsTurn) return; // Too late: the logout went on without it, or someone logged in.
+      had = !!sub;
+      if (!sub || !state.vendor) return;
+      localStorage.setItem("bb_alerts_cut", state.user.id);
+      const { data, error } = await sb.from("push_subscriptions").delete().eq("vendor_id", state.vendor.id).eq("endpoint", sub.endpoint).select("id").abortSignal(signal);
+      if (error) throw error;
+      if (data?.length) state.alertsGone = true;
+      else if (!state.alertsCut) localStorage.removeItem("bb_alerts_cut"); // This truck had none here.
+    });
+  } catch (e) { console.error("[alerts] the server could not forget this phone:", e?.message ?? e); }
+  return had;
+}
+// This phone had alerts and still works for the truck, after a failed logout or a new login.
+// Compares the browser with the server's list, and puts the row back or says alerts are off.
+let restoring = null;
+function restoreAlerts() {
+  return restoring ??= (async () => {
+    let cut = "", gone = state.alertsGone;
+    try {
+      await briefly(async (signal) => {
+        const sub = await phoneAlerts();
+        if (!sub) { gone = true; throw new Error("the browser has none"); }
+        const { data, error } = await sb.from("push_subscriptions").select("id").eq("vendor_id", state.vendor.id).eq("endpoint", sub.endpoint).abortSignal(signal);
+        if (error) throw error;
+        if (data.length) return;
+        gone = true;
+        const { error: refused } = await sb.from("push_subscriptions").insert({ vendor_id: state.vendor.id, subscription: sub.toJSON() }).abortSignal(signal);
+        if (refused) throw refused;
+      });
+      localStorage.removeItem("bb_alerts_cut"); state.alertsGone = false;
+    } catch (e) {
+      console.error("[alerts] could not put this phone back:", e?.message ?? e); // guardAlerts tries again.
+      cut = `Order alerts ${gone ? "are" : "may be"} off on this phone.`;
+    } finally { restoring = null; }
+    if (state.user && state.alertsCut !== cut) { state.alertsCut = cut; render(); }
+  })();
+}
+// Ends them in the browser too. This works without signal or a login, and the server
+// removes a dead phone from its list the next time it tries to send. If the browser
+// refuses, "bb_truck_login" keeps the removal pending and the page says so.
+let dropping = null;
+function dropAlerts() {
+  return dropping ??= (async () => {
+    // A new login or turning alerts on raises alertsTurn. From then on this removal is old.
+    const turn = state.alertsTurn, old = () => turn !== state.alertsTurn;
+    let stuck = false;
+    try {
+      const owner = localStorage.getItem("bb_truck_login");
+      await briefly(async () => {
+        const sub = await phoneAlerts();
+        if (!sub || old()) return;
+        if (owner && !localStorage.getItem("bb_alerts_cut")) localStorage.setItem("bb_alerts_cut", owner);
+        const done = await sub.unsubscribe();
+        if (old()) { // It landed after all, maybe long after the wait ended. Check what is left.
+          await restoring;
+          if (state.user && (state.user.id === owner || state.alertsOn)) localStorage.setItem("bb_alerts_cut", state.user.id);
+          return guardAlerts();
+        }
+        if (!done) throw new Error("the browser kept them");
+      });
+      if (old()) return false;
+      localStorage.removeItem("bb_alerts_cut");
+      if (state.user) localStorage.setItem("bb_truck_login", state.user.id); else localStorage.removeItem("bb_truck_login");
+    } catch (e) {
+      if (old()) return false;
+      stuck = true;
+      console.error("[alerts] could not turn off on this phone:", e?.message ?? e);
+      try { if (!localStorage.getItem("bb_truck_login")) localStorage.setItem("bb_truck_login", "gone"); }
+      catch (e2) { console.error("[alerts] could not remember to try again:", e2.message); }
+    } finally { dropping = null; if (old()) guardAlerts(); }
+    if (!!state.alertsStuck !== stuck) { state.alertsStuck = stuck; render(); }
+    return !stuck;
+  })();
+}
+// "bb_truck_login" is who last used this phone. If they are gone, even while the app was
+// closed, their alerts go too. A saved login that can't be renewed for lack of signal is not gone.
+// Runs when the page opens, when signal returns and every minute, so whatever failed is tried again.
+let enabling = false;
+function guardAlerts() {
+  if (enabling) return;
+  try {
+    const last = localStorage.getItem("bb_truck_login"), now = state.user?.id;
+    if (last && last !== now && (now || !localStorage.getItem(sb.auth.storageKey))) dropAlerts();
+    else if (now) {
+      localStorage.setItem("bb_truck_login", now);
+      if (state.alertsStuck) { state.alertsStuck = false; render(); } // The same truck is back.
+      if (localStorage.getItem("bb_alerts_cut") === now && state.vendor && state.leaving !== "Logging out…") restoreAlerts();
+    }
+  } catch (e) { console.error("[alerts] could not check who used this phone:", e.message); }
+}
+window.addEventListener("online", guardAlerts);
+setInterval(guardAlerts, 60000);
+const STUCK_ALERTS = `<div class="banner" role="alert"><b>Order alerts from the last login may still arrive on this phone.</b> This page keeps trying to stop them. To stop them yourself, open your browser or phone settings and turn off notifications for Bobcat Bites (${location.host}).</div>`;
 async function alertsStatus() {
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || location.protocol !== "https:") return "unsupported";
   if (Notification.permission === "denied") return "blocked";
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
-  return sub ? "on" : "off";
+  if (!sub) return "off";
+  // It may belong to the student app, or the server may have forgotten it.
+  const { data, error } = await sb.from("push_subscriptions").select("id").eq("vendor_id", state.vendor?.id).eq("endpoint", sub.endpoint).limit(1);
+  if (error) { console.error("[alerts] could not check:", error.message); return "unknown"; }
+  return data.length ? "on" : "off";
 }
 async function enableAlerts() {
   try {
@@ -323,14 +571,29 @@ async function enableAlerts() {
       return alert("Push isn't supported here. On iPhone: Share \u2192 Add to Home Screen, open the installed app, then enable alerts.");
     const perm = await Notification.requestPermission();
     if (perm !== "granted") return alert("Notifications were blocked. Allow them in your phone settings for this app, then try again.");
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
-    const { error } = await sb.from("push_subscriptions").upsert(
-      { vendor_id: state.vendor.id, subscription: sub.toJSON() }, { onConflict: "endpoint" });
+    enabling = true; state.alertsTurn = (state.alertsTurn || 0) + 1;
+    await dropping; await restoring;
+    const reg = await navigator.serviceWorker.ready, who = state.user?.id;
+    const save = async () => {
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
+      const { error } = await sb.from("push_subscriptions").upsert(
+        { vendor_id: state.vendor.id, subscription: sub.toJSON() }, { onConflict: "endpoint" });
+      return error;
+    };
+    let error = await save();
+    // 42501: this phone is already listed for someone else, such as the student app. Start a new one.
+    if (error?.code === "42501") { await (await phoneAlerts())?.unsubscribe(); error = await save(); }
+    if (!error && !(await phoneAlerts())) error = await save(); // An old removal landed in between.
+    await restoring;
+    if (state.user?.id !== who) { await dropAlerts(); return; } // Logged out meanwhile.
     if (error) return alert("Couldn't save the subscription: " + error.message);
+    // These alerts are wanted, so nothing left over from an earlier logout may touch them.
+    localStorage.setItem("bb_truck_login", who); localStorage.removeItem("bb_alerts_cut");
+    state.alertsOn = true; state.alertsCut = ""; state.alertsGone = state.alertsStuck = false;
     toast("\ud83d\udd14 Order alerts are ON for this device.");
     render();
   } catch (e) { alert("Couldn't enable alerts: " + e.message); }
+  finally { enabling = false; }
 }
 
 // ---------- payouts (Stripe Connect) ----------
@@ -343,7 +606,7 @@ async function stripeApi(payload) {
     body: JSON.stringify(payload),
   });
   const j = await r.json().catch(() => ({ error: "Bad response" }));
-  if (!r.ok) throw new Error(j.error || "Request failed");
+  if (!r.ok) throw Object.assign(new Error(j.error || "Request failed"), { status: r.status, code: j.code });
   return j;
 }
 // Stripe returns machine keys like "individual.id_number". Operators shouldn't
@@ -430,6 +693,17 @@ async function openPayouts() {
   catch (e) { toast(e.message, "error"); }
 }
 
+// Approval, or closing from another phone, happens elsewhere. Without this the page
+// went on saying "pending" or "open" until someone reloaded it.
+async function refreshTruck() {
+  if (!state.user || !state.vendor || state.recovery || state.leaving || document.hidden) return;
+  const before = state.vendor;
+  await loadVendor();
+  if (!state.vendor || state.leaving || JSON.stringify(state.vendor) === JSON.stringify(before)) return;
+  if (before.status !== "approved" && state.vendor.status === "approved") toast("Your truck is approved. Students can see it now.");
+  render(); keepAwake();
+}
+setInterval(refreshTruck, 60000);
 async function createTruck() {
   const rec = {
     owner_user_id: state.user.id,
@@ -441,7 +715,7 @@ async function createTruck() {
   };
   if (!rec.name) return toast("Truck name required", "error");
   const { error } = await sb.from("vendors").insert(rec);
-  if (error) return toast(error.message, "error");
+  if (error) return toast(errorText(error), "error");
   await loadVendor(); render();
 }
 
@@ -451,7 +725,8 @@ async function saveTruck() {
     contact_phone: $("t_phone").value.trim(), default_location: $("t_loc").value.trim(),
     updated_at: new Date().toISOString(),
   }).eq("id", state.vendor.id);
-  toast(error ? error.message : "Saved ✓", error ? "error" : undefined); await loadVendor(); render();
+  if (error) return toast(errorText(error), "error"); // No redraw: keep what they typed.
+  toast("Saved ✓"); await loadVendor(); render();
 }
 
 // Update the vendor row; if the paused_until column hasn't been migrated yet,
@@ -470,8 +745,9 @@ async function toggleVendor(field) {
   const patch = { [field]: !state.vendor[field] };
   if (field === "orders_paused") patch.paused_until = null;
   if (field === "is_open" && state.vendor.is_open) { patch.orders_paused = false; patch.paused_until = null; }
-  const error = await updateVendor(patch);
-  if (error) return toast(error.message, "error");
+  const vendor = state.vendor, error = await updateVendor(patch);
+  if (error) return toast(errorText(error), "error");
+  Object.assign(vendor, patch, { updated_at: new Date().toISOString() }); keepAwake(); // Saved, even if the reload below fails.
   await loadVendor(); render();
 }
 
@@ -486,7 +762,7 @@ function openBreakSheet() {
   el.onclick = (e) => { if (e.target === el) closeBreak(); };
   el.innerHTML = `<div class="sheet">
       <h3>⏸️ How long's the break?</h3>
-      <div class="muted">Students see "Back soon" with a countdown, and orders reopen on their own when it ends.</div>
+      <div class="muted">Students see "Back soon" with a countdown. Orders reopen when it ends, but only if this page is open and has signal.</div>
       <div class="eta-grid">${chips}</div>
       <button class="primary" id="brkGo" disabled onclick="startBreak(breakChoice)">Pick a length</button>
       <div style="height:8px"></div>
@@ -506,8 +782,8 @@ function closeBreak() { $("breakSheet")?.remove(); breakChoice = null; }
 async function startBreak(min) {
   if (min === undefined || (min !== null && !(min >= 1))) return;
   closeBreak();
-  const error = await updateVendor({ orders_paused: true, paused_until: min ? new Date(Date.now() + min * 60000).toISOString() : null });
-  if (error) return toast(error.message, "error");
+  const error = await updateVendor({ orders_paused: true, paused_until: min ? new Date(Date.now() + (state.clockGap || 0) + min * 60000).toISOString() : null });
+  if (error) return toast(errorText(error), "error");
   toast(min ? `⏸️ Paused — back in ${min} min` : "⏸️ Orders paused");
   await loadVendor(); render();
 }
@@ -528,12 +804,21 @@ async function addItem() {
   const name = $("m_name").value.trim(), price = Math.round(parseFloat($("m_price").value) * 100), prep = parseInt($("m_prep").value) || 10;
   if (!name || !(price >= 0)) return toast("Name and a valid price required", "error");
   const { error } = await sb.from("menu_items").insert({ vendor_id: state.vendor.id, name, description: $("m_desc").value.trim(), price_cents: price, default_prep_minutes: prep });
-  if (error) return toast(error.message, "error");
+  if (error) return toast(errorText(error), "error");
   toast(`${name} added to menu`);
+  for (const id of ["m_name", "m_desc", "m_price", "m_prep"]) if ($(id)) $(id).value = "";
   loadMenu();
 }
-async function toggleItem(id, val) { await sb.from("menu_items").update({ is_available: val, updated_at: new Date().toISOString() }).eq("id", id); loadMenu(); }
-async function deleteItem(id) { if (!confirm("Delete this item?")) return; const { error } = await sb.from("menu_items").delete().eq("id", id); if (error) toast("Can't delete (already ordered?) — mark unavailable instead.", "error"); loadMenu(); }
+async function toggleItem(id, val) {
+  const { error } = await sb.from("menu_items").update({ is_available: val, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) {
+    console.error("[menu] could not change", id, "-", error.message);
+    return toast(`Not confirmed. Students ${val ? "may still not be able to" : "may still be able to"} order this. Check your signal and try again.`, "error");
+  }
+  toast(val ? "Back on sale" : "Marked sold out");
+  loadMenu();
+}
+async function deleteItem(id) { if (!confirm("Delete this item?")) return; const { error } = await sb.from("menu_items").delete().eq("id", id); if (error) { console.error("[menu] could not delete", id, "-", error.message); toast(isNetworkError(error) ? NETWORK_MSG : "Can't delete (already ordered?) — mark it sold out instead.", "error"); } loadMenu(); }
 
 // ---------- orders ----------
 const ORDER_COLS = "id,status,refund_status,eta_minutes,pickup_code,total_cents,created_at,confirmed_at,payment_intent_id,students(full_name,phone),order_items(item_name_snapshot,quantity,notes)";
@@ -556,12 +841,14 @@ async function loadOrders() {
   if (loadError) {
     // An outage must never look like an empty kitchen. Keep the last good queue.
     console.error("[orders] refresh failed:", loadError.message);
+    if (state.loginRejected?.(loadError)) return state.endLogin();
     state.ordersStale = true;
     if (state.screen === "orders") render();
     return;
   }
   state.ordersStale = false;
   state.orders = data;
+  state.noticeOrders?.();
   // Cancelled orders whose refund is not settled, so someone can act on them.
   const { data: refunds, error: refundError } = await sb.from("orders").select(ORDER_COLS)
     .eq("vendor_id", state.vendor.id).eq("status", "cancelled").in("refund_status", ["pending", "failed", "needs_review"])
@@ -571,33 +858,134 @@ async function loadOrders() {
   state.refundsStale = !!refundError;
   if (refundError) console.error("[orders] refund list failed:", refundError.message);
   else state.refunds = refunds;
-  const n = state.orders.filter((o) => o.status === "placed").length;
+  const n = state.leaving ? 0 : state.orders.filter((o) => o.status === "placed").length;
   $("orderBadge").innerHTML = n ? `<span class="badge">${n}</span>` : "";
   // Break timer expired → come off pause automatically
-  if (state.vendor?.orders_paused && state.vendor.paused_until && new Date(state.vendor.paused_until) <= new Date()) {
+  if (state.vendor?.orders_paused && state.vendor.paused_until && Date.parse(state.vendor.paused_until) <= Date.now() + (state.clockGap || 0)) {
     const error = await updateVendor({ orders_paused: false, paused_until: null });
-    if (!error) { await loadVendor(); toast("☀️ Break's over — you're taking orders again"); }
+    if (error) console.error("[break] could not reopen orders:", error.message); // The next check tries again.
+    else { await loadVendor(); toast("☀️ Break's over — you're taking orders again"); }
   }
   if (state.screen === "orders") render();
+}
+
+// ---------- noticing a new order ----------
+// Each order rings once, when it arrives. The red bar stays until it is answered.
+let audio = null, rungHere = {}, buzzed = {};
+// Runs after each good check of the orders.
+function noticeOrders() {
+  // Give an order its buttons back once nothing sent earlier can still change it: every
+  // request was answered and a later check came back, or the order has moved on so a late
+  // one would be refused. A late cancel is never refused, so for that only "gone" counts.
+  const known = Object.entries(state.busy ?? {}).filter(([id, b]) => {
+    const now = state.orders.find((o) => o.id === id)?.status;
+    return !now || (!b.cancel && now !== b.from) || (!b.open && state.ordersShown > b.after) || Date.now() > b.until;
+  }).map(([id]) => id);
+  known.forEach((id) => delete state.busy[id]);
+  // Draw now: loadOrders goes on to ask about refunds, and that answer may never come.
+  const n = state.leaving ? 0 : state.orders.filter((o) => o.status === "placed").length;
+  $("orderBadge").innerHTML = n ? `<span class="badge">${n}</span>` : "";
+  if (state.screen === "orders") render();
+  drawNotice();
+  keepAwake();
+  ringNew();
+}
+// "bb_rung" remembers which orders rang on this phone, so a reload or a second tab
+// stays quiet. Several new orders share one ring.
+async function ringNew() {
+  const off = () => !state.user || !state.vendor || state.recovery || state.leaving;
+  if (off()) return;
+  const fresh = (rung) => state.orders.filter((o) => o.status === "placed" && !(o.id in rung) && ["Not confirmed yet", undefined].includes(state.busy?.[o.id]?.step));
+  // Forgets an order after a day, unless it is still on the list.
+  const mark = (rung) => Object.fromEntries([...Object.entries(rung).filter(([id, t]) => Date.now() - t < 86400000 || state.orders.some((o) => o.id === id)), ...fresh(rung).map((o) => [o.id, Date.now()])]);
+  if (!fresh(rungHere).length) return;
+  if (audio?.state !== "running") {
+    // The red bar says "Tap for sound". These still ring if sound comes back in time.
+    if (fresh(buzzed).length) { buzzed = mark(buzzed); navigator.vibrate?.([300, 150, 300]); }
+    return;
+  }
+  const claim = () => {
+    if (off()) return; // Logged out while waiting for the other tab.
+    if (audio?.state !== "running") return; // The phone took the sound away meanwhile. It rings when sound is back.
+    let rung = rungHere;
+    try { rung = { ...JSON.parse(localStorage.getItem("bb_rung") || "{}"), ...rungHere }; }
+    catch (e) { console.warn("[alarm] could not read which orders rang:", e.message); }
+    const ringing = fresh(rung).length > 0;
+    rungHere = mark(rung);
+    if (!ringing) return;
+    try { localStorage.setItem("bb_rung", JSON.stringify(rungHere)); }
+    catch (e) { console.warn("[alarm] could not save which orders rang:", e.message); }
+    ring();
+  };
+  if (!navigator.locks) return claim();
+  try { await navigator.locks.request("bb-ring", { signal: AbortSignal.timeout(2000) }, claim); }
+  catch (e) { console.warn("[alarm] no answer from other tabs, ringing anyway:", e.message); claim(); }
+}
+// Lets the screen sleep on time even when the order checks stop coming.
+setInterval(keepAwake, 60000);
+function ring() {
+  navigator.vibrate?.([300, 150, 300]);
+  [0, 0.25, 0.5].forEach((at, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+    o.type = "square"; o.frequency.value = i === 2 ? 1175 : 880;
+    g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.23);
+  });
+}
+// Phones only allow sound after a tap, and take it away again after a call.
+async function allowSound() {
+  if (!state.user || audio?.state === "running" || !window.AudioContext) return;
+  try {
+    // Redraws the bar whenever the phone takes the sound away or gives it back.
+    if (!audio) { audio = new AudioContext(); audio.onstatechange = () => { drawNotice(); ringNew(); }; }
+    await audio.resume(); drawNotice(); ringNew();
+  }
+  catch (e) { console.warn("[sound] not available:", e.message); }
+}
+document.addEventListener("click", allowSound, true);
+// A sleeping phone stops checking for orders, so keep the screen on while selling.
+let wake = null, wakeAsking = false;
+// Late orders can arrive for 35 minutes after closing (see `late` in render), and closing sets updated_at.
+const wantAwake = () => !!state.user && !state.leaving && !document.hidden && !!state.vendor &&
+  (state.vendor.is_open || state.orders.length > 0 || Date.now() - Date.parse(state.vendor.updated_at) < 35 * 60000);
+async function keepAwake() {
+  if (!("wakeLock" in navigator)) return;
+  if (!wantAwake()) {
+    const old = wake; wake = null;
+    return old?.release().catch((e) => console.warn("[screen] could not let it sleep:", e.message));
+  }
+  if (wake || wakeAsking) return;
+  wakeAsking = true;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    // Closed or logged out while the phone was still deciding: give it straight back.
+    if (!wantAwake()) return await lock.release();
+    wake = lock;
+    lock.addEventListener("release", () => { if (wake === lock) wake = null; });
+  } catch (e) { console.warn("[screen] could not keep it on:", e.message); }
+  finally { wakeAsking = false; }
 }
 
 // Cancelling goes through the edge function, never straight to the table: the
 // student has already been charged by this point and our refund policy promises
 // their money back automatically. Falls back to a plain status write only when
 // Stripe isn't configured at all (nothing was charged, so nothing to refund).
-// `started` = the truck already confirmed it, so the food may exist. Declining a
-// brand-new order is routine and shouldn't nag; scrapping one that's on the
-// grill is a real decision, so that path asks first and says so plainly.
+// Both Decline and Cancel ask first, once. "Decline again" sends the same request, so
+// it doesn't ask again. `started` = the truck already confirmed the order.
 async function cancelOrder(id, started) {
-  if (started && !confirm("Cancel this order and request a full refund?")) return;
+  const mark = state.busy?.[id], o = state.orders.find((x) => x.id === id);
+  if (!mark?.agreed && !confirm(`${started ? "Cancel" : "Decline"} order ${o?.pickup_code || "for " + (o?.students?.full_name || "this student")}${o ? ` (${money(o.total_cents)})` : ""}? The student is refunded, and this can't be undone.`)) return false;
+  if (mark) mark.agreed = true;
   try {
     const r = await stripeApi({ action: "cancel_order", order_id: id });
     toast(r.refunded ? "Order cancelled - refund succeeded" : r.refund_status === "none" ? "Order cancelled - nothing was charged" : "Order cancelled - check refund status in Orders");
   } catch (e) {
     console.error("[orders] cancel failed for", id, "-", e?.message ?? e);
+    if (e?.code === "refund_pending") return toast("Order cancelled. The refund isn't confirmed yet. See Refunds not finished.", "error");
     toast("Could not complete cancellation. Refresh and check the order before retrying.", "error");
+    // No answer, or one from a gateway in between: our function may still be working on it.
+    if (!(e?.status <= 500)) return "unknown";
   }
-  loadOrders();
 }
 
 // Safe to press more than once: the server looks for an existing refund first.
@@ -612,6 +1000,7 @@ async function checkRefund(id) {
   loadOrders();
 }
 
+// whileBusy reloads the orders after this and cancelOrder.
 async function setOrder(id, status, extra = {}) {
   const { error } = await sb.rpc("vendor_transition_order", {
     p_order_id: id, p_status: status,
@@ -619,10 +1008,50 @@ async function setOrder(id, status, extra = {}) {
   });
   if (error) {
     console.error("[orders] could not move", id, "to", status, "-", error.message);
+    if (!error.code) { toast(NETWORK_MSG, "error"); return "unknown"; } // The database always gives a code.
     toast("Order could not move. Check its status, then retry.", "error");
   }
-  await loadOrders();
 }
+// Takes the buttons off one order while a request for it could still take effect.
+// Meanwhile only the same request may be sent again. The server makes that safe: a move
+// needs the exact earlier status, and a cancel finds the first refund and reuses its key.
+// An answer that never comes stops counting after 7 minutes. Supabase ends an edge function
+// after 400 seconds at most, and a database call far sooner.
+const UNSURE = "Not confirmed yet", GIVE_UP = 420000;
+function redrawOrders() { if (state.screen === "orders") render(); }
+async function whileBusy(id, what, send) {
+  let mark = state.busy?.[id];
+  if (mark && (mark.step !== UNSURE || mark.what !== what)) return;
+  mark ??= { what, send, cancel: what === "Decline" || what === "Cancel", from: state.orders.find((o) => o.id === id)?.status, open: 0, after: 0 };
+  const turn = {}, before = mark.until;
+  Object.assign(mark, { step: "Working…", open: mark.open + 1, until: Date.now() + GIVE_UP, turn });
+  state.busy = { ...state.busy, [id]: mark };
+  redrawOrders();
+  const timer = setTimeout(() => { if (mark.turn === turn) checkOrder(id, mark); }, 20000);
+  let result = "unknown";
+  try { result = await send(); }
+  finally {
+    clearTimeout(timer);
+    // "unknown" means the line dropped: the server may have it, so it stays open.
+    if (result === "unknown") mark.until = Date.now() + GIVE_UP;
+    else if (result === false) { mark.open--; mark.until = before; } // Nothing was sent.
+    else { mark.open--; mark.after = state.ordersSeq; }
+    if (result === false && !mark.open && state.busy?.[id] === mark) { delete state.busy[id]; redrawOrders(); } // They chose not to cancel.
+    else if (mark.turn !== turn && mark.step === "Working…") { if (!state.leaving) await loadOrders(); } // Sent again meanwhile.
+    else await checkOrder(id, mark);
+  }
+}
+async function checkOrder(id, mark = state.busy?.[id]) {
+  if (!mark || state.busy?.[id] !== mark) return state.leaving ? undefined : loadOrders();
+  const turn = mark.turn = {};
+  const unsure = () => { if (state.busy?.[id] === mark && mark.turn === turn) { mark.step = UNSURE; redrawOrders(); } };
+  if (state.leaving) return unsure(); // "Go back to orders" checks again.
+  mark.step = "Checking…"; redrawOrders();
+  const timer = setTimeout(unsure, 10000);
+  try { await loadOrders(); }
+  finally { clearTimeout(timer); unsure(); }
+}
+function sendAgain(id) { const b = state.busy?.[id]; if (b) whileBusy(id, b.what, b.send); }
 let etaOrderId = null, etaChoice = null;
 function confirmOrder(id) {
   etaOrderId = id; etaChoice = null;
@@ -651,7 +1080,8 @@ function closeEta() { $("etaSheet")?.remove(); etaOrderId = null; }
 function sendEta() {
   if (!etaOrderId || !etaChoice) return;
   const id = etaOrderId; closeEta();
-  setOrder(id, "confirmed", { eta_minutes: etaChoice });
+  const eta_minutes = etaChoice; // Kept, in case it has to be sent again.
+  whileBusy(id, "Confirm", () => setOrder(id, "confirmed", { eta_minutes }));
 }
 
 function go(screen) {
@@ -663,10 +1093,42 @@ function go(screen) {
   render();
 }
 
+function drawNotice() {
+  const n = state.user && state.vendor && !state.recovery && !state.leaving ? state.orders.filter((o) => o.status === "placed").length : 0;
+  const el = $("newOrders"), text = n ? `${n} new order${n === 1 ? "" : "s"}<small>${typeof audio !== "undefined" && audio?.state === "running" ? "Tap to see" : "Tap for sound"}</small>` : "";
+  el.style.display = n ? "block" : "none";
+  if (el.innerHTML !== text) el.innerHTML = text; // Unchanged text is not read out again.
+  document.title = (n ? `(${n}) New order · ` : "") + "Bobcat Bites — Vendor";
+}
+// Redrawing a form must not wipe what someone is halfway through typing.
+function keepTyped() {
+  const fields = () => [...document.querySelectorAll("#view input[id], #view textarea[id]")].filter((f) => /^[mt]_/.test(f.id));
+  const typed = fields().filter((f) => f.value !== f.defaultValue).map((f) => [f.id, f.value]);
+  // The orders list has buttons, not fields: go back to the one that does the same thing.
+  const at = document.activeElement, does = at?.getAttribute?.("onclick"), inView = does && at.closest("#view");
+  const focus = fields().includes(at) ? [at.id, at.selectionStart, at.selectionEnd] : null;
+  return () => {
+    for (const f of fields()) for (const [id, value] of typed) if (f.id === id) f.value = value;
+    if (inView && !at.isConnected) [...document.querySelectorAll("#view button")].find((b) => b.getAttribute("onclick") === does)?.focus({ preventScroll: true });
+    const f = focus && $(focus[0]);
+    if (f && f !== at) { f.focus({ preventScroll: true }); if (focus[1] !== null) f.setSelectionRange(focus[1], focus[2]); }
+  };
+}
+// Only times the app has. created_at is when the student opened checkout, not when they paid,
+// so it is shown as that and never counted as waiting.
+function orderTimes(o, now) {
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const span = (ms) => { const m = Math.floor(ms / 60000); return m < 60 ? m + " min" : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d`; };
+  const due = o.status === "confirmed" && o.confirmed_at && o.eta_minutes ? Date.parse(o.confirmed_at) + o.eta_minutes * 60000 : NaN;
+  const late = now - due >= 60000;
+  return { late, started: `Checkout started ${clock(o.created_at)}`,
+    due: Number.isNaN(due) ? "" : late ? `${span(now - due)} late, due ${clock(due)}` : `Due ${clock(due)}, ${due - now < 60000 ? "now" : "in " + span(due - now)}` };
+}
 function render() {
-  const v = $("view");
-  $("logoutBtn").style.display = state.user ? "" : "none";
-  $("tabs").style.display = state.user && state.vendor ? "flex" : "none";
+  const v = $("view"), putBack = keepTyped();
+  drawNotice();
+  $("logoutBtn").style.display = state.user && !state.leaving ? "" : "none";
+  $("tabs").style.display = state.user && state.vendor && !state.leaving ? "flex" : "none";
   clearInterval(state.pollTimer);
 
   // Checked before the logged-out gate AND before the app itself: a recovery
@@ -683,18 +1145,37 @@ function render() {
       <button class="ghost" type="button" onclick="cancelRecovery()">Cancel</button></form></div>`;
     return;
   }
+  if (state.user && state.leaving) {
+    v.innerHTML = `<div class="gate"><div class="card" style="width:100%"><h2>${state.leaving}</h2>
+      ${state.leaving === "Not logged out yet" ? `<p class="muted" style="margin-bottom:12px">This phone is still logged in to your truck, and it is not checking for orders. Check your signal, then try again.</p>${state.alertsCut ? `<div class="banner" role="alert"><b>${state.alertsCut}</b> To turn them on, go back to orders and tap Turn on order alerts.</div>` : ""}
+      <button class="primary" onclick="logout()">Try again</button>` : ""}<div style="height:8px"></div>
+      <button class="ghost" onclick="stayLoggedIn()">Go back to orders</button></div></div>`;
+    return;
+  }
   if (!state.user) {
     v.innerHTML = `<div class="gate"><form class="card" style="width:100%" onsubmit="event.preventDefault();login()"><h2>Truck owner sign in</h2>
+      ${state.alertsStuck ? STUCK_ALERTS : ""}${state.linkFailed ? `<div class="banner" role="alert">That reset link has expired or was already used. Type your email below and tap Forgot password to get a new one.</div>` : ""}
       <input id="email" type="email" placeholder="Email" autocomplete="username">
       <div style="position:relative">
         <input id="pw" type="password" placeholder="Password (6+ chars)" autocomplete="current-password" style="padding-right:64px">
-        <button id="pwToggle" class="small" type="button" onclick="togglePw()" style="position:absolute;right:6px;top:6px;background:none;color:var(--blue);padding:6px 8px">Show</button>
+        <button id="pwToggle" class="small" type="button" onclick="togglePw()" style="position:absolute;right:6px;top:0;background:none;color:var(--blue);padding:6px 8px">Show</button>
       </div>
       <button id="loginBtn" class="primary" type="submit">Log in</button>
       <div style="height:8px"></div>
       <button id="signupBtn" class="ghost" type="button" onclick="signup()">Create account</button>
       <div style="text-align:center;margin-top:10px"><button class="small b-done" type="button" onclick="forgotPassword()" style="background:none;color:var(--blue)">Forgot password?</button></div>
       <p class="muted" style="margin-top:10px">New here? Fill in email + password above, then hit Create account — you'll be logged in instantly.</p></form></div>`;
+    return;
+  }
+  if (!state.vendor && !state.vendorFailed && !state.vendorKnown) {
+    v.innerHTML = `<div class="empty">Loading your truck…</div>`;
+    return;
+  }
+  if (!state.vendor && state.vendorFailed) {
+    v.innerHTML = `<div class="gate"><div class="card" style="width:100%"><h2>Can't load your truck</h2>
+      <p class="muted" style="margin-bottom:12px">Check your signal. Your truck and orders are still saved, but new orders can't show here until this loads. Trying again on its own. If it keeps happening, contact Bobcat Bites.</p>
+      <button class="primary" onclick="loadVendor().then(render)">Try again now</button></div></div>`;
+    state.pollTimer = setInterval(() => loadVendor().then(render), 8000);
     return;
   }
   if (!state.vendor) {
@@ -704,42 +1185,53 @@ function render() {
       <input id="t_phone" placeholder="Contact phone">
       <input id="t_loc" placeholder="Usual campus spot (e.g. Scholars Lane)">
       <button class="primary" type="submit">Submit for approval</button></form></div>`;
+    putBack();
     return;
   }
 
   const vd = state.vendor;
+  // Matches how long create_checkout keeps a payment page open, from when the order was created.
+  const late = vd.status !== "approved" ? "" : "A student who had already started paying can still send an order, up to about 35 minutes after they started. Keep this page open and decline any you can't make.";
   // Every tab keeps checking, so a truck editing its menu still sees the badge.
   loadOrdersOnce();
   state.pollTimer = setInterval(loadOrders, 8000);
   if (state.screen === "orders") {
-    const groups = { placed: "🆕 New — confirm with an ETA", confirmed: "👨‍🍳 In the kitchen", ready: "✅ Ready — waiting for pickup" };
-    v.innerHTML = (state.ordersStale ? `<div class="banner">Couldn't refresh orders. This list may be out of date and new orders may be missing. Trying again…</div>` : "") +
+    // Reopening takes a moment, so only speak up once it is clearly not happening.
+    const stuck = vd.paused_until && Date.now() + (state.clockGap || 0) - Date.parse(vd.paused_until) > 15000;
+    const act = (o) => state.busy?.[o.id] ? "busy" : o.status;
+    const groups = { placed: "New — confirm with an ETA", confirmed: "In the kitchen", ready: "Ready — waiting for pickup" };
+    const html = (state.alertsStuck ? STUCK_ALERTS : "") + (state.alertsCut ? `<div class="banner" role="alert"><b>${state.alertsCut}</b> This can happen after a logout. <button class="primary" style="margin-top:8px" onclick="enableAlerts()">Turn on order alerts</button></div>` : "") + (state.ordersStale ? `<div class="banner">Couldn't refresh orders. This list may be out of date and new orders may be missing. Trying again…</div>` : "") +
       (vd.status !== "approved" ? `<div class="banner">Your truck is <b>${vd.status}</b> — students can't see you until an admin approves it.</div>` : "") +
-      (!vd.is_open ? `<div class="banner">You're marked <b>closed</b> — open up in My Truck to receive orders.</div>` : "") +
-      (vd.is_open && vd.orders_paused ? `<div class="banner">⏸️ On break — students see "Back soon"${vd.paused_until ? ` and orders reopen ~${new Date(vd.paused_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. Resume early in My Truck.</div>` : "") +
+      (!vd.is_open ? `<div class="banner">You're marked <b>closed</b> — open up in My Truck to receive orders. ${late}</div>` : "") +
+      (vd.is_open && vd.orders_paused && stuck ? `<div class="banner"><b>Your break is over, but orders are still paused.</b> Check your signal. This page keeps trying to reopen them.</div>` : "") +
+      (vd.is_open && vd.orders_paused && !stuck ? `<div class="banner">⏸️ On break — students see "Back soon"${vd.paused_until ? ` and orders reopen ~${new Date(vd.paused_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. Resume early in My Truck. ${late}</div>` : "") +
       Object.entries(groups).map(([st, label]) => {
         const list = state.orders.filter((o) => o.status === st);
-        return `<h2>${label}</h2>` + (list.length ? list.map((o) => `
-          <div class="card">
-            <div class="row"><h3>${esc(o.students?.full_name || "Student")} · ${money(o.total_cents)}</h3><span class="code">${esc(o.pickup_code || "")}</span></div>
-            <div class="muted">${new Date(o.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${o.students?.phone ? " · 📱 " + esc(o.students.phone) : ""}${o.eta_minutes ? " · ETA " + o.eta_minutes + " min" : ""}</div>
-            ${(o.order_items || []).map((i) => `<div class="item"><b>${i.quantity}×</b> ${esc(i.item_name_snapshot)}${i.notes ? `<div class="muted">📝 ${esc(i.notes)}</div>` : ""}</div>`).join("")}
+        return `<h2>${label}${list.length ? ` (${list.length})` : ""}</h2>` + (list.length ? list.map((o) => [o, orderTimes(o, Date.now() + (state.clockGap || 0))]).map(([o, t]) => `
+          <div class="card order${t.late ? " late" : ""}">
+            <div class="row"><div><h3>${esc(o.students?.full_name || "Student")} · ${money(o.total_cents)}</h3>
+              <div class="muted">${t.started}${o.students?.phone ? " · " + esc(o.students.phone) : ""}</div>
+              ${t.due ? `<div class="due">${t.due}</div>` : ""}</div>${o.pickup_code ? `<span class="code">${esc(o.pickup_code)}</span>` : ""}</div>
+            ${(o.order_items || []).map((i) => `<div class="item"><b>${i.quantity}×</b> ${esc(i.item_name_snapshot)}${i.notes ? `<div class="note">${esc(i.notes)}</div>` : ""}</div>`).join("")}
             ${o.refund_status === "needs_review" ? `<div class="banner">Stripe shows a refund on this order. Check with Bobcat Bites before making it.</div>` : ""}
-            <div class="row" style="margin-top:10px">
-              ${st === "placed" ? `<button class="small b-confirm" style="flex:1" onclick="confirmOrder('${o.id}')">Confirm + set ETA</button><button class="small b-danger" onclick="cancelOrder('${o.id}')">Decline</button>` : ""}
-              ${st === "confirmed" ? `<button class="small b-ready" style="flex:1" onclick="setOrder('${o.id}','ready')">Mark ready 🔔</button><button class="small b-danger" onclick="cancelOrder('${o.id}', true)">Cancel</button>` : ""}
-              ${st === "ready" ? `<button class="small b-done" style="flex:1" onclick="setOrder('${o.id}','picked_up')">Picked up ✓</button><button class="small b-danger" onclick="cancelOrder('${o.id}', true)">Cancel</button>` : ""}
+            <div class="row" style="margin-top:6px;gap:14px;flex-wrap:wrap">
+              ${act(o) === "busy" ? `<button class="small b-done" style="flex:1" disabled>${state.busy[o.id].step}</button>${state.busy[o.id].step === "Not confirmed yet" ? `<button class="small b-confirm" onclick="checkOrder('${o.id}')">Check again</button>${st === state.busy[o.id].from ? `<button class="small b-confirm" onclick="sendAgain('${o.id}')">${state.busy[o.id].what} again</button>` : ""}` : ""}` : ""}
+              ${act(o) === "placed" ? `<button class="small b-ready" style="flex:1" onclick="confirmOrder('${o.id}')">Confirm + set ETA</button><button class="small b-danger" onclick="whileBusy('${o.id}', 'Decline', () => cancelOrder('${o.id}'))">Decline</button>` : ""}
+              ${act(o) === "confirmed" ? `<button class="small b-ready" style="flex:1" onclick="whileBusy('${o.id}', 'Mark ready', () => setOrder('${o.id}','ready'))">Mark ready</button><button class="small b-danger" onclick="whileBusy('${o.id}', 'Cancel', () => cancelOrder('${o.id}', true))">Cancel</button>` : ""}
+              ${act(o) === "ready" ? `<button class="small b-pick" style="flex:1" onclick="whileBusy('${o.id}', 'Picked up', () => setOrder('${o.id}','picked_up'))">Picked up ✓</button><button class="small b-danger" onclick="whileBusy('${o.id}', 'Cancel', () => cancelOrder('${o.id}', true))">Cancel</button>` : ""}
             </div>
           </div>`).join("") : `<div class="empty">${state.ordersStale ? "Couldn't load. There may be orders you can't see." : state.ordersShown ? "Nothing here" : "Loading…"}</div>`);
       }).join("") +
       (state.refundsStale ? `<div class="banner">Couldn't refresh the refund list. It may be out of date or incomplete.</div>` : "") +
       (state.refunds?.length ? `<h2>Refunds not finished</h2>` + state.refunds.map((o) => `
-          <div class="card">
+          <div class="card refund">
             <div class="row"><h3>${esc(o.students?.full_name || "Student")} · ${money(o.total_cents)}</h3></div>
             <div class="muted">${{ pending: "Cancelled. The refund isn't confirmed yet.", failed: "The refund didn't go through. Contact Bobcat Bites.",
               needs_review: "This refund needs a person to check it. Contact Bobcat Bites." }[o.refund_status]}</div>
             <button class="small b-confirm" style="margin-top:10px" onclick="checkRefund('${o.id}')">${o.refund_status === "pending" ? "Retry refund" : "Check again"}</button>
           </div>`).join("") : "");
+    // Every check lands here. Leave an unchanged list alone, so a tap or focus isn't lost.
+    if ($("ordersList")?.drawn !== html) { v.innerHTML = `<div id="ordersList">${html}</div>`; $("ordersList").drawn = html; }
   }
 
   if (state.screen === "menu") {
@@ -747,8 +1239,8 @@ function render() {
       (state.menu.map((m) => `
         <div class="card row">
           <div style="flex:1"><b>${esc(m.name)}</b> · ${money(m.price_cents)}<div class="muted">${m.description ? esc(m.description) + " · " : ""}~${m.default_prep_minutes} min</div></div>
-          <button class="toggle ${m.is_available ? "on" : ""}" title="Available?" onclick="toggleItem('${m.id}', ${!m.is_available})"></button>
-          <button class="small b-danger" onclick="deleteItem('${m.id}')">✕</button>
+          <div class="sale ${m.is_available ? "on" : ""}"><button class="toggle ${m.is_available ? "on" : ""}" role="switch" aria-checked="${!!m.is_available}" aria-label="${esc(m.name)} on sale" onclick="toggleItem('${m.id}', ${!m.is_available})"></button>${m.is_available ? "On sale" : "Sold out"}</div>
+          <button class="small b-danger" aria-label="Delete ${esc(m.name)}" onclick="deleteItem('${m.id}')">✕</button>
         </div>`).join("") || `<div class="empty">No items yet</div>`) +
       `<div class="card"><h3 style="margin-bottom:10px">Add item</h3>
         <input id="m_name" placeholder="Item name *">
@@ -761,7 +1253,9 @@ function render() {
     alertsStatus().then((st) => {
       const el = $("alertsCard");
       if (!el) return;
-      el.innerHTML = st === "on"
+      el.innerHTML = st === "unknown"
+        ? `<b>\u{1F515} Couldn't check order alerts</b><div class="muted" style="margin-bottom:10px">Check your signal, then try again.</div><button class="small b-confirm" onclick="render()">Check again</button>`
+        : st === "on"
         ? `<b>\u{1F514} Order alerts: ON</b><div class="muted">This device gets a notification for every new order, even when the app is closed.</div>`
         : st === "blocked"
         ? `<b>\u{1F515} Alerts blocked</b><div class="muted">Enable notifications for this app in your phone settings, then reopen.</div>`
@@ -773,8 +1267,9 @@ function render() {
       <div class="card" id="alertsCard"><span class="muted">Checking alert status\u2026</span></div>
       <div class="card">
         <div class="row"><h2>${esc(vd.name)}</h2><span class="pill ${vd.status}">${vd.status}</span></div>
-        <div class="switch"><div><b>Open for orders</b><div class="muted">Students see you as open</div></div><button class="toggle ${vd.is_open ? "on" : ""}" onclick="toggleVendor('is_open')"></button></div>
-        <div class="switch"><div><b>Pause new orders</b><div class="muted">${vd.orders_paused ? (vd.paused_until ? `⏸️ On break — reopens ~${new Date(vd.paused_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "⏸️ On break — no timer set") : "Take a break, stop the queue"}</div></div><button class="toggle ${vd.orders_paused ? "on" : ""}" onclick="toggleVendor('orders_paused')"></button></div>
+        <div class="switch"><div><b>Open for orders</b><div class="muted">${vd.status !== "approved" ? "Students can't see you until your truck is approved" : vd.is_open ? "Students see you as open" : "Students see you as closed"}</div></div><button class="toggle ${vd.is_open ? "on" : ""}" role="switch" aria-checked="${!!vd.is_open}" aria-label="Open for orders" onclick="toggleVendor('is_open')"></button></div>
+        <div class="switch"><div><b>Pause new orders</b><div class="muted">${vd.orders_paused ? (vd.paused_until ? `⏸️ On break — reopens ~${new Date(vd.paused_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "⏸️ On break — no timer set") : "Take a break, stop the queue"}</div></div><button class="toggle ${vd.orders_paused ? "on" : ""}" role="switch" aria-checked="${!!vd.orders_paused}" aria-label="Pause new orders" onclick="toggleVendor('orders_paused')"></button></div>
+        ${late && (!vd.is_open || vd.orders_paused) ? `<div class="banner" style="margin:12px 0 0">${late}</div>` : ""}
       </div>
       <div class="card"><h3 style="margin-bottom:10px">Truck info</h3>
         <input id="t_name" value="${esc(vd.name)}" placeholder="Truck name">
@@ -784,13 +1279,14 @@ function render() {
         <button class="primary" onclick="saveTruck()">Save changes</button></div>`;
     fillPayoutCard();
   }
+  putBack();
 }
 let loadedOnce = false;
 function loadOrdersOnce() { if (!loadedOnce) { loadedOnce = true; loadOrders(); } }
 init();
 // Browsers slow timers in a background tab. Check again as soon as it is back.
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && state.user && state.vendor && !state.recovery) loadOrders();
+  if (!document.hidden && state.user && state.vendor && !state.recovery && !state.leaving) loadOrders();
 });
 
 // PWA: register service worker (only works over https — i.e. once hosted on Netlify)
